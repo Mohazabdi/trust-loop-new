@@ -1,0 +1,468 @@
+TrustLoop App — Session Documentation
+Session scope: Fix rotation/group-invite loading failures, schema mismatches between Supabase client and Postgres functions, realtime bugs, and re-style three screens to a unified design system.
+
+Track 1 — Supabase Client Architecture
+Problem
+Four independent createClient() calls (supabase, supabaseFinance, supabaseGroups, supabaseRotations), each running its own auth session, own token-refresh timer, own AsyncStorage stream. Symptoms:
+
+Flood of getItem {"key": "sb-...-auth-token"} debug logs
+
+Multiple Auth state changed: TOKEN_REFRESHED events
+
+Intermittent token races between clients
+
+Solution
+Single createClient() at module scope + .schema("x") scoped views.
+
+ts
+export const supabase = createClient(...);
+export const supabaseFinance   = supabase.schema("finance");
+export const supabaseGroups    = supabase.schema("groups");
+export const supabaseRotations = supabase.schema("rotations");
+Files
+File	Change
+lib/mysupabase/supabase.ts	Rewrote: one createClient + three schema-scoped exports
+Outcome
+One auth session, one token-refresh timer
+
+getItem spam reduced from continuous stream → only on real transitions
+
+Same import names maintained; hooks unchanged at import line
+
+Track 2 — Rotation Hooks (26 hooks)
+Problem A — Wrong schema in .rpc() calls
+Every hook calling a rotations.* function was using supabaseGroups, which sends Content-Profile: groups. PostgREST returned PGRST202 (function not found). Example:
+
+ts
+// before
+supabaseGroups.rpc("get_rotation_progress", ...)   // ✗ looks in groups schema
+// after
+supabaseRotations.rpc("get_rotation_progress", ...) // ✓
+Problem B — Missing error handling
+Multiple hooks only did if (!data?.success) throw — they never checked error, so a PGRST202 failure silently left data === undefined and never threw. Screens rendered a spinner forever.
+
+Problem C — enabled: true fires with undefined params
+Several hooks ran with undefined UUID, hitting the API needlessly and returning empty arrays that looked like real empty data.
+
+Problem D — Wrong success handling in mutations
+Some mutations resolved even when the SQL returned { success: false }, so screens showed "success" toasts on failure.
+
+Solution
+For every hook:
+
+supabaseGroups → supabaseRotations
+
+Added if (error) throw new Error(error.message)
+
+Added if (!data?.success) throw new Error(data?.message)
+
+enabled: true → enabled: !!required_param
+
+Moved logs out of render body
+
+Files touched
+Fetchers (rotation):
+
+File	Fix
+hooks/useGetMemberCycleProgress.ts	schema + error
+hooks/useGetMemberRotationReport.ts	schema + interface tightened
+hooks/useGetPayoutRequests.ts	schema
+hooks/useGetRotationMemberId.ts	schema + removed debug log
+hooks/useGetRotationPlanInvitees.ts	schema + enabled gate
+hooks/useGetRotationPlanMembers.ts	schema + enabled gate + added rotation_plan_invite_id
+hooks/useGetRotationPlanSchedules.ts	schema + enabled gate
+hooks/useGetRotationProgress.ts	schema + error
+hooks/useGetGroupMemberPlanInvites.ts	schema + enabled gate + null-coalesce
+hooks/useGetReserveContribution.ts	schema + enabled gate
+hooks/useGetRotationPlan.ts	schema + enabled gate + enum fix (paused/complete → completed)
+hooks/useGetRotationPlanReport.ts	schema
+hooks/useGetGroupMemberRotationPlans.ts	schema + enabled gate
+hooks/custom/useGroupMemberDetail.ts	schema + enabled gate
+Mutations (rotation):
+
+File	Fix
+hooks/useGenerateRotationSchedules.ts	schema + added rotation_plan invalidation
+hooks/useHandlePayoutRequest.ts	schema + throw on success:false + cache invalidation
+hooks/useHandleRotationInviteResponse.ts	schema + throw on success:false + 3 cache invalidations
+hooks/useRecordRotationReservation.ts	schema + cache invalidation
+hooks/useSendRotationInvite.ts	schema + corrected return type (rotation_plan_invite_ids)
+hooks/useUpdateRotationPlan.ts	schema + cache invalidation
+hooks/useCreateRotation.ts	schema + added interval_id param
+Supporting/new hooks:
+
+File	Status	Purpose
+hooks/useGetIntervals.ts	NEW	Fetches groups.interval (active) for the create plan form
+hooks/useAcceptGroupInvite.ts	NEW	Wraps public.accept_group_invitation RPC
+hooks/useDeclineGroupInvite.ts	NEW	Wraps public.decline_group_invitation RPC
+Non-rotation:
+
+File	Fix
+hooks/useTransactionHistory.ts	Removed render-body console.log
+hooks/useGroupRealTime.ts	.channel() on base client (was on Postgrest); table plan_invite (was rotation_plan_invite); payout_request schema rotations (was groups)
+Track 3 — SQL Layer
+Problem A — Column name mismatch
+The rotations functions referenced groups.plan_invite.rotation_plan_id, but the column is groups.plan_invite.plan_id. PL/pgSQL defers column resolution, so CREATE OR REPLACE FUNCTION succeeded — but every function crashed at runtime with:
+
+text
+column rpi.rotation_plan_id does not exist
+15 functions affected. This was the real cause of the "spinner forever" on myRotations.
+
+Problem B — generate_rotation_schedules did not exist
+useGenerateRotationSchedule called an RPC that was never created. No schedules could ever be produced.
+
+Problem C — record_rotation_reservation_amount returned success: false on success
+Caller logic if (!result.success) throw always failed → reservations never registered.
+
+Problem D — get_rotation_plan_members missing id field
+FlatList cells got key={undefined} → React "unique key" warning; delete handler passed undefined.
+
+Problem E — groups.group_invites had no accept/decline function
+Group invite accept silently failed (no write path to DB).
+
+Solution — SQL delivered
+Change	Details
+Option B migration	Kept groups.plan_invite.plan_id (semantic for future plan types). Rewrote all 15 rotations.* functions to use rpi.plan_id instead of rpi.rotation_plan_id
+rotations.generate_rotation_schedules(uuid)	NEW — generates N × (N+1) schedule rows (N collections per member + 1 payout), flips plan from dormant to active, returns { total_schedules, plan_end_date }
+rotations.record_rotation_reservation_amount	'success', false → 'success', true
+rotations.get_rotation_plan_members	Added 'id', rpi.id field (kept rotation_plan_invite_id for callers)
+public.accept_group_invitation(uuid, uuid)	NEW — validates invitee, marks invite accepted, inserts groups.group_members, handles already_member. Returns TABLE(status text, message text)
+public.decline_group_invitation(uuid, uuid)	NEW — marks invite cancelled, handles already_declined
+RLS policy	CREATE POLICY "authenticated read intervals" ON groups.interval FOR SELECT TO authenticated USING (true); — fixed "No active intervals"
+groups exposed schema	Dashboard → Settings → API → Exposed schemas
+Verification queries run
+SELECT pg_get_functiondef('rotations.get_group_member_rotation_plans') → confirmed plan_id
+
+SELECT rotations.get_group_member_rotation_plans(<id>) → returns real rows
+
+SELECT public.get_rotation_plan_members(<id>) → returns rows
+
+SELECT * FROM groups.group_invites → confirmed pending state transitions after accept
+
+Files
+All SQL was delivered as migration payloads (no repo file provided). The migrations were applied directly via Supabase SQL editor.
+
+Track 4 — Screens (rotation)
+File: app/(tabs)/groups/group/plans/rotation/myRotations.tsx
+Bug	Fix
+Enum uses complete and paused (DB has completed, deleted)	Corrected STATUS_COLORS and sectionOrder
+isLoading = !rotations && !isRefetching — hides errors forever	isLoading = !!resolvedGroupMemberId && (queryLoading || (!rotations && !isError))
+No error UI	Red error card with retry button
+console.log("DEBUG_ROTATIONS") spam	Removed
+Two instances mounted (one without params)	Fixed by ensuring both navigation calls pass group_member_id + group_id
+File: app/(tabs)/groups/group/plans/rotation/create.tsx
+Bug	Fix
+Missing interval_id param (required by SQL)	Added, sourced from new useGetIntervals hook
+Hardcoded {id:"1", value:"monthly"} fake interval	Replaced with real groups.interval rows (UUID)
+Low funds option values didn't match enum	partial/hold/notify → distribute/hold/approval
+Disbursement values didn't match enum	equal/random/order → auto/approval
+Log spam	Removed
+Long file with unused imports	Reduced and cleaned
+Fields that remain UI-only (not sent to SQL): start date, penalty, grace period, low funds, disbursement — the SQL function doesn't accept them. Kept visible per user request.
+
+File: app/(tabs)/groups/group/plans/rotation/index.tsx
+No changes. Reviewed line-by-line — the FlatList key warning was traced to Track 3 / Problem D, not this file. Fix was SQL-side.
+
+Track 5 — Group Invites (different from rotation invites)
+Problem
+Group invite accept/decline appeared to work in UI but DB stayed pending. Accept never sent a real write.
+
+Root cause (verified via SQL)
+sql
+SELECT * FROM pg_proc WHERE proname ILIKE '%group_invite%';
+-- Only: public.get_member_group_invites   (read-only)
+No write function existed. Client calls to accept_group_invitation failed silently.
+
+Solution
+SQL: public.accept_group_invitation + public.decline_group_invitation (Track 3)
+
+Client: app/(tabs)/groups/index.tsx logic already correct — the calls now resolve to real functions
+
+Secondary bug
+app/(tabs)/groups/index.tsx Action Center used i.id for pending invites. MemberInvite has invitation_id, not id → undefined key. Fixed by using i.invitation_id.
+
+Track 6 — Realtime
+Problem
+hooks/useGroupRealTime.ts called supabaseGroups.channel(...). After the client refactor (Track 1), supabaseGroups is a PostgrestClient — it has .rpc() and .from() but not .channel(). App crashed with:
+
+text
+TypeError: _libMysupabaseSupabase.supabaseGroups.channel is not a function
+Solution
+.channel() and .removeChannel() → on base supabase client
+
+Table names: rotation_plan_invite → plan_invite, schema for payout_request → rotations
+
+Removed chatty logs
+
+Not yet done
+Realtime publication and RLS policies on rotations.* tables — the subscription mechanism exists in code, but the DB isn't publishing changes. Screen works; auto-update doesn't.
+
+Track 7 — AuthProvider
+Problem
+providers/AuthProvider.tsx (or wherever it lived) had:
+
+onAuthStateChange callback without mounted guard → setState after unmount
+
+isLoading set false on first render before auth resolved → flash
+
+isLoading set true on every token refresh → re-fetch loop
+
+No error exposed to consumers
+
+No refetchProfile for post-edit updates
+
+Context value not memoized → all consumers re-render on parent render
+
+Solution
+Full rewrite with:
+
+isMountedRef guard
+
+authResolved gate so isLoading doesn't flip until auth confirms state
+
+Effect deps use claims?.sub (not claims object) → no refetch on token refresh
+
+error: Error | null in context
+
+refetchProfile(): Promise<void> in context
+
+useMemo on value
+
+MemberProfile interface instead of any
+
+Files
+File	Change
+AuthProvider file	Rewrote
+hooks/use-auth-context.ts	Add error and refetchProfile to interface
+Track 8 — UI Polish (Groups / Members / Wallet)
+Design system established
+Matched to the existing groups tab palette:
+
+ts
+CLAY = {
+  canvas:   "#F5F7FA",
+  surface:  "#FFFFFF",
+  sunken:   "#EDF1F7",
+  ink:      "#1E293B",
+  inkSoft:  "#64748B",
+  inkFaint: "#94A3B8",
+}
+ACCENT = {
+  green:  "#3E9B62",  greenSoft:  "#DBEFE1",
+  navy:   "#4B6FA6",  navySoft:   "#E1E9F5",
+  red:    "#CF6B6B",  redSoft:    "#FAE3E3",
+  amber:  "#C08A3E",  amberSoft:  "#F7EAD8",
+}
+SPACING = {xs:4, sm:8, md:12, lg:16, xl:20, xxl:28, huge:40}
+RADIUS  = {sm:10, md:14, lg:20, xl:26}
+Common pattern for all screens:
+
+LinearGradient background ["#E8F5E9", "#F5F7FA"]
+
+<StatusBar style="dark" translucent backgroundColor="transparent" />
+
+SafeAreaView + ScrollView with RefreshControl
+
+Back button (40px round, white, hairline border) with canGoBack() fallback
+
+paddingBottom: tabBarInset + 110
+
+FAB with zIndex: 10
+
+File: app/(tabs)/groups/index.tsx — final version
+Element	Change
+Hero	Green gradient, "Groups" at 48px 900 weight with borderBottomLeftRadius/RightRadius (26) + overflow: hidden
+Removed from hero	YOUR CIRCLES eyebrow, subtitle stats, translucent stats card (all duplicated by sections)
+Bell	White icon in translucent circle + red badge with border matching gradient
+Search	Floating white card with shadow, sits below hero
+Sections	Headers 19px, count pills, sectionLink right-aligned
+Invite tile	White card + green left border accent + uppercase INVITE tag
+Group row	Dividers between rows (hairline)
+FAB	zIndex: 10
+Status bar	Light icons (readable on hero)
+File: app/(tabs)/groups/group/index.tsx — group home
+Final layout:
+
+Back button
+
+IdentitySection — GroupAvatar (56px) + group name (30px 900 weight) + role/member count
+
+Quick links row (Wallet, Members)
+
+"Action items" section header
+
+<GroupTakeActionSection> (invites + payouts)
+
+Tab bar (Overview | Plans) — inline, scrolls with page
+
+Tab content — Summary KPIs + recent activity placeholder (Overview) / Plan cards (Plans)
+
+Removed Activity tab; folded into Overview placeholder.
+
+File: app/(tabs)/groups/group/members/index.tsx
+Critical bug fixed: React Hooks violation — original called 7+ hooks after an early if (!groupId) return, breaking hook order. Split into:
+
+GroupMembersPage (wrapper) — validates params, renders content or error screen
+
+GroupMembersContent (child) — all hooks called unconditionally
+
+Other fixes:
+
+Pull-to-refresh added
+
+Back button with canGoBack() fallback
+
+inviteError was stale reference → use result.message in try/catch
+
+Styling matched to design system
+
+File: app/(tabs)/groups/group/wallet/index.tsx
+Added back button
+
+Removed duplicate Withdraw button (already in GroupFinanceSection card)
+
+"See all" now triggers handleRefresh() → toast "Wallet up to date" (no fake navigation)
+
+Larger header text (32px 900)
+
+Gradient + StatusBar
+
+File: app/(tabs)/groups/group/wallet/withdraw.tsx
+Full restyle to match
+
+Styled amount + reason inputs
+
+Info banner explaining flow is not yet wired
+
+Submit button disabled with "coming soon" label — not faked
+
+Back button
+
+File: components/myGroups/groupTakeActionSection.tsx
+Rebuilt for sunlight readability + proper feedback:
+
+Change	Why
+Card backgrounds switched to white/cream	Old #212520 black card unreadable in sunlight
+Meta labels + values added	Icons alone weren't clear
+CompactEmpty sub-sections	Separate empty state per category
+Busy state per-item (busyInviteId, busyPayoutId)	Only tapped card spins
+Success toast uses server message	Was faking success
+Removed collapsible chevron	Info now always visible
+Local StyleSheet	Dropped dependency on old GroupTakeActionSectionStyles
+File: components/myGroups/PlanSettings.tsx
+Two bugs fixed:
+
+router.push('/(tabs)/.../myRotations') without params → added groupMemberId and group_id from store/params
+
+Import of useLocalSearchParams added
+
+File: components/myGroups/groupMyTimeLineSection.tsx
+router.push(.../myRotations) without params → now passes groupMemberId from store + group_id from route
+
+Files reviewed but NOT changed
+components/CustomBottomSheet.tsx — clean
+
+components/myGroups/PieProgress.tsx — clean
+
+utils/TruncateText.tsx — clean
+
+utils/generateRotationReport.ts / types/rotationReports.ts — trans_type field removed from interface (SQL doesn't return it); TypeScript error resolved
+
+Complete File Manifest
+Created
+File	Purpose
+hooks/useGetIntervals.ts	Fetch active intervals for create-rotation form
+hooks/useAcceptGroupInvite.ts	Accept group invite mutation
+hooks/useDeclineGroupInvite.ts	Decline group invite mutation
+Modified (React Native / TS)
+File	Change type
+lib/mysupabase/supabase.ts	Rewrote (1 client + schema views)
+providers/AuthProvider.tsx	Rewrote
+hooks/use-auth-context.ts	Interface update
+hooks/useGetMemberCycleProgress.ts	Schema + error
+hooks/useGetMemberRotationReport.ts	Schema + interface
+hooks/useGetPayoutRequests.ts	Schema
+hooks/useGetRotationMemberId.ts	Schema
+hooks/useGetRotationPlanInvitees.ts	Schema + enabled
+hooks/useGetRotationPlanMembers.ts	Schema + enabled + interface
+hooks/useGetRotationPlanSchedules.ts	Schema + enabled
+hooks/useGetRotationProgress.ts	Schema + error
+hooks/useGetGroupMemberPlanInvites.ts	Schema + enabled
+hooks/useGetReserveContribution.ts	Schema + enabled
+hooks/useGetRotationPlan.ts	Schema + enabled + enum
+hooks/useGetRotationPlanReport.ts	Schema
+hooks/useGetGroupMemberRotationPlans.ts	Schema + enabled
+hooks/custom/useGroupMemberDetail.ts	Schema
+hooks/useGenerateRotationSchedules.ts	Schema + invalidation
+hooks/useHandlePayoutRequest.ts	Schema + throw + invalidation
+hooks/useHandleRotationInviteResponse.ts	Schema + throw + invalidation
+hooks/useRecordRotationReservation.ts	Schema + invalidation
+hooks/useSendRotationInvite.ts	Schema + interface
+hooks/useUpdateRotationPlan.ts	Schema + invalidation
+hooks/useCreateRotation.ts	Schema + interval_id
+hooks/useGroupRealTime.ts	.channel() fix + table/schema
+hooks/useTransactionHistory.ts	Removed log
+app/(tabs)/groups/index.tsx	Full restyle + bug fix
+app/(tabs)/groups/group/index.tsx	Full restyle + restructure
+app/(tabs)/groups/group/members/index.tsx	Hooks bug fix + restyle
+app/(tabs)/groups/group/wallet/index.tsx	Restyle + withdraw logic
+app/(tabs)/groups/group/wallet/withdraw.tsx	Full restyle + placeholder
+app/(tabs)/groups/group/plans/rotation/create.tsx	Refactor
+app/(tabs)/groups/group/plans/rotation/myRotations.tsx	Bug fixes
+components/myGroups/groupTakeActionSection.tsx	Full rewrite
+components/myGroups/PlanSettings.tsx	Params fix
+components/myGroups/groupMyTimeLineSection.tsx	Params fix
+utils/generateRotationReport.ts (or types/rotationReports.ts)	Removed trans_type
+Modified (SQL — applied via Supabase SQL editor)
+Change	Notes
+15 rotations.* function bodies	rpi.rotation_plan_id → rpi.plan_id
+rotations.generate_rotation_schedules	Created
+rotations.record_rotation_reservation_amount	success: false → true
+rotations.get_rotation_plan_members	Added 'id' field
+public.accept_group_invitation	Created
+public.decline_group_invitation	Created
+RLS policy on groups.interval	Created
+groups in Exposed schemas	Dashboard toggle
+Reviewed, no change
+components/CustomBottomSheet.tsx
+
+components/myGroups/PieProgress.tsx
+
+utils/TruncateText.tsx
+
+app/(tabs)/groups/group/plans/rotation/index.tsx (RotationDetailScreen)
+
+Deferred to future sessions
+Rotation backend hardening
+Item	Why deferred
+rotations.process_daily_rotation_tasks rollback fix	Same pattern as process_due_collections — needs BEGIN...EXCEPTION per plan; was identified but not applied
+rotation_failures table + exception blocks per member in process_due_collections	Problem 1 from first session; migration payload written but not applied
+rotation_schedule unique constraint on (rotation_plan_member_id, date_scheduled, schedule_action)	Prevents duplicate generation race
+date_scheduled::date timezone fix (timezone('Africa/Nairobi', ...))	Currently uses session TZ
+schedule_amount_status enum cleanup ('null' string value)	Low priority
+Cron catch-up scheduler (missed day recovery)	Feature, not bug
+Payout timeout automation (pending > 7d escalate)	Feature, not bug
+Penalty automation (rotation_penalty_applied writes)	Feature, not bug
+Realtime activation
+Item	Why deferred
+ALTER PUBLICATION supabase_realtime ADD TABLE rotations.*	Realtime code exists in client; DB not publishing
+REPLICA IDENTITY FULL on rotation tables	Needed for OLD values in UPDATE events
+RLS policies on rotations.rotation_schedule, rotation_plan, payout_request, schedule_amount_collected, schedule_amount_disbursed, rotation_penalty_applied	Realtime delivers only if user can SELECT the row
+UI/feature gaps
+Item	Notes
+/wallet/activity full activity page	"See all" currently refreshes; can be wired to a dedicated route
+Withdraw form submit	Needs withdraw_from_group RPC + handler; button is disabled with info banner
+GroupTakeActionSection header styling inside group/index.tsx	Currently uses its own local palette; works but minor visual mismatch possible
+Deleted rotations filter	Filtered client-side in myRotations; may want server-side filter
+Post-edit refetchProfile wiring	Callback exposed in AuthProvider but no consumer calls it yet
+External integration
+Item	Notes
+M-Pesa STK push integration	Requires webhook edge function + two-phase commit refactor
+Bank EFT integration	Same
+Provider transaction async finalize	Currently synchronous; blocks all external
+Reconciliation cron	Polls stuck pending provisions
+Test/QA
+Item	Notes
+generate_rotation_schedules end-to-end	Confirm N×(N+1) rows created per plan
+Multiple-members rotation cycle	Verify collections + payouts sequence across full rotation
+Group invite accept → become member → see group in My Groups	Verified single-case; not stress-tested
+Realtime subscription behavior	Once publications added
