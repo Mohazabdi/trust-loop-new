@@ -1,5 +1,6 @@
+// hooks/useGetMemberRotationReport.ts
 import { useQuery } from "@tanstack/react-query";
-import { supabaseGroups } from "@/lib/mysupabase/supabase";
+import { supabaseRotations } from "@/lib/mysupabase/supabase"; // ← changed
 
 interface MemberReport {
   member_info: {
@@ -16,9 +17,7 @@ interface MemberReport {
   contributions: Array<{
     transaction_id: string;
     trans_amount: number;
-    trans_type: string;
     transaction_date: string;
-    type: string;
   }>;
   collections: Array<{
     collection_id: string;
@@ -26,7 +25,6 @@ interface MemberReport {
     date_collected: string;
     date_scheduled: string;
     rotation_schedule_index: number;
-    transaction_id: string;
   }>;
   disbursements: Array<{
     disbursement_id: string;
@@ -34,7 +32,6 @@ interface MemberReport {
     date_collected: string;
     date_scheduled: string;
     rotation_schedule_index: number;
-    transaction_id: string;
   }>;
   totals: {
     total_contributed: number;
@@ -53,7 +50,8 @@ export function useGetMemberRotationReport(memberRotationPlanId?: string) {
   return useQuery<MemberReport>({
     queryKey: ["member_rotation_report", memberRotationPlanId],
     queryFn: async () => {
-      const { data, error } = await supabaseGroups.rpc(
+      const { data, error } = await supabaseRotations.rpc(
+        // ← changed
         "get_member_rotation_report",
         { p_rotation_plan_member_id: memberRotationPlanId }
       );

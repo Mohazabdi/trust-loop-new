@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Alert,
   FlatList,
@@ -27,13 +27,14 @@ import { toast } from "sonner-native";
 
 import { useCreateRotation, RotationData } from "@/hooks/useCreateRotation";
 import { useUserWallet } from "@/hooks/useUserWallet";
+import { useGetIntervals } from "@/hooks/useGetIntervals";
 import { useGroupMemberDetail } from "@/hooks/custom/useGroupMemberDetail";
 import { useMemberData } from "@/hooks/useMemberData";
 import { useGlobalStorage } from "@/store/useGlobalStorage";
 import { useGroupStorage } from "@/store/useGroupStorage";
 
 /* ------------------------------------------------------------------ */
-/*  Design tokens — claymorphism system                               */
+/*  Design tokens                                                     */
 /* ------------------------------------------------------------------ */
 
 const CLAY = {
@@ -63,7 +64,14 @@ const ACCENT = {
 
 const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
 const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
-const TYPE = { caption: 11, label: 12, body: 14, h3: 16, h2: 20, h1: 26 } as const;
+const TYPE = {
+  caption: 11,
+  label: 12,
+  body: 14,
+  h3: 16,
+  h2: 20,
+  h1: 26,
+} as const;
 
 type Interval = { id: string; label: string; value: string };
 type OptionItem = { id: string; label: string; value: string };
@@ -93,7 +101,6 @@ function Clay({
 }) {
   const offset = 4 + depth * 2;
   const drop = offset + 2;
-
   return (
     <View
       style={[
@@ -141,16 +148,11 @@ export default function CreateRotationScreen() {
     group_id: string;
   }>();
 
-  /* ── Resolve group_member_id from 3 sources, in order ────────── */
-  /* 1. Route param                                                */
-  /* 2. Global store                                               */
-  /* 3. Fetched from the group detail hook                         */
-  /*                                                               */
-  /* Using `||` (not `??`) so empty strings fall through.          */
+  /* ── Resolve ids ────────────────────────────────────────────── */
   const { data: member } = useMemberData();
   const { data: groupMemberDetail } = useGroupMemberDetail(
     params.group_id,
-    member?.id,
+    member?.id
   );
 
   const resolvedGroupMemberId =
@@ -161,19 +163,34 @@ export default function CreateRotationScreen() {
 
   const resolvedGroupId = params.group_id;
 
+  /* ── Data hooks ─────────────────────────────────────────────── */
   const { data: wallet } = useUserWallet(resolvedGroupId);
   const mutation = useCreateRotation();
+
+  const {
+    data: intervalRows,
+    isLoading: intervalsLoading,
+    isError: intervalsError,
+  } = useGetIntervals();
+
+  const intervalOptions: Interval[] = (intervalRows ?? []).map((row) => ({
+    id: row.id,
+    label: `${row.interval_name} (${row.no_of_days}d)`,
+    value: row.id,
+  }));
 
   /* ── Form state ─────────────────────────────────────────────── */
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [contribution, setContribution] = useState("");
   const [interval, setInterval] = useState<Interval | null>(null);
+
+  /* Not yet sent to the backend — kept in state so they can be wired later */
+  const [startDate, setStartDate] = useState(new Date());
   const [lowFunds, setLowFunds] = useState<OptionItem | null>(null);
   const [disbursement, setDisbursement] = useState<OptionItem | null>(null);
   const [penalty, setPenalty] = useState("");
   const [gracePeriod, setGracePeriod] = useState("");
-  const [startDate, setStartDate] = useState(new Date());
 
   /* ── Picker visibility ──────────────────────────────────────── */
   const [showDate, setShowDate] = useState(false);
@@ -181,19 +198,16 @@ export default function CreateRotationScreen() {
   const [showLowFunds, setShowLowFunds] = useState(false);
   const [showDisbursement, setShowDisbursement] = useState(false);
 
-  /* ── Static options ─────────────────────────────────────────── */
-  const intervalOptions: Interval[] = [
-    { id: "1", label: "Monthly", value: "monthly" },
-  ];
+  /* ── Static options matching DB enums ───────────────────────── */
   const lowFundsOptions: OptionItem[] = [
-    { id: "1", label: "Allow partial contributions", value: "partial" },
-    { id: "2", label: "Skip turn if funds are low", value: "skip" },
-    { id: "3", label: "Notify and allow manual override", value: "notify" },
+    { id: "1", label: "Distribute available funds", value: "distribute" },
+    { id: "2", label: "Hold until next cycle", value: "hold" },
+    { id: "3", label: "Require admin approval", value: "approval" },
   ];
+
   const disbursementOptions: OptionItem[] = [
-    { id: "1", label: "Equal shares", value: "equal" },
-    { id: "2", label: "Random", value: "random" },
-    { id: "3", label: "By contribution order", value: "order" },
+    { id: "1", label: "Automatic payout", value: "auto" },
+    { id: "2", label: "Requires approval", value: "approval" },
   ];
 
   /* ── Handlers ───────────────────────────────────────────────── */
@@ -212,18 +226,6 @@ export default function CreateRotationScreen() {
     });
 
   const handleCreate = async () => {
-    console.log(">>> CREATE ROTATION PRESSED >>>", {
-      name: name.trim(),
-      interval: interval?.value,
-      contribution,
-      resolvedGroupMemberId,
-      resolvedGroupId,
-      wallet_id: wallet?.wallet_id,
-      params,
-      storedGroupMemberId,
-      groupMemberDetail_id: groupMemberDetail?.id,
-    });
-
     if (!name.trim()) {
       Alert.alert("Validation", "Please enter a rotation name.");
       return;
@@ -232,28 +234,32 @@ export default function CreateRotationScreen() {
       Alert.alert("Validation", "Please select an interval.");
       return;
     }
-    if (!contribution.trim() || isNaN(Number(contribution))) {
+    if (
+      !contribution.trim() ||
+      isNaN(Number(contribution)) ||
+      Number(contribution) <= 0
+    ) {
       Alert.alert("Validation", "Please enter a valid contribution amount.");
       return;
     }
     if (!resolvedGroupId) {
       Alert.alert(
         "Session error",
-        "We couldn't identify the group. Go back and open the group again.",
+        "We couldn't identify the group. Go back and open the group again."
       );
       return;
     }
     if (!resolvedGroupMemberId) {
       Alert.alert(
         "Session error",
-        "We couldn't identify your group membership. Wait a moment for the group to load, then try again.",
+        "We couldn't identify your group membership. Wait a moment for the group to load, then try again."
       );
       return;
     }
     if (!wallet?.wallet_id) {
       Alert.alert(
         "Wallet not ready",
-        "The group wallet is still loading. Please wait a moment and try again.",
+        "The group wallet is still loading. Please wait a moment and try again."
       );
       return;
     }
@@ -265,9 +271,8 @@ export default function CreateRotationScreen() {
       plan_name: name.trim(),
       rotation_description: description.trim(),
       wallet_id: wallet.wallet_id,
+      interval_id: interval.id,
     };
-
-    console.log(">>> CREATE ROTATION >>>", formData);
 
     try {
       await mutation.mutateAsync(formData);
@@ -287,7 +292,7 @@ export default function CreateRotationScreen() {
     ]);
   };
 
-  /* ── Field components ───────────────────────────────────────── */
+  /* ── Field helpers ──────────────────────────────────────────── */
   const FieldLabel = ({
     children,
     required,
@@ -305,15 +310,18 @@ export default function CreateRotationScreen() {
     value,
     placeholder,
     onPress,
+    disabled,
   }: {
     value?: string;
     placeholder: string;
     onPress: () => void;
+    disabled?: boolean;
   }) => (
     <TouchableOpacity
       onPress={onPress}
       activeOpacity={0.85}
-      style={styles.dropdown}
+      disabled={disabled}
+      style={[styles.dropdown, disabled && { opacity: 0.6 }]}
     >
       <Text
         style={[styles.dropdownText, !value && styles.dropdownPlaceholder]}
@@ -325,6 +333,7 @@ export default function CreateRotationScreen() {
     </TouchableOpacity>
   );
 
+  /* ── Render ─────────────────────────────────────────────────── */
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
       <ScrollView
@@ -332,7 +341,7 @@ export default function CreateRotationScreen() {
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
       >
-        {/* ── Floating back button row ──────────────────── */}
+        {/* Back */}
         <View style={styles.backRow}>
           <TouchableOpacity
             onPress={handleBack}
@@ -346,7 +355,7 @@ export default function CreateRotationScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* ── Intro ─────────────────────────────────────── */}
+        {/* Intro */}
         <View style={styles.header}>
           <Text style={styles.eyebrow}>NEW PLAN</Text>
           <Text style={styles.title}>Set up a rotation</Text>
@@ -356,7 +365,7 @@ export default function CreateRotationScreen() {
           </Text>
         </View>
 
-        {/* ── Section: Basics ───────────────────────────── */}
+        {/* Basics */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionMarker} />
           <Text style={styles.groupLabel}>Basics</Text>
@@ -403,7 +412,7 @@ export default function CreateRotationScreen() {
           </View>
         </Clay>
 
-        {/* ── Section: Schedule ─────────────────────────── */}
+        {/* Schedule */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionMarker} />
           <Text style={styles.groupLabel}>Schedule</Text>
@@ -413,20 +422,36 @@ export default function CreateRotationScreen() {
           <View style={styles.fieldGroup}>
             <FieldLabel required>Interval</FieldLabel>
             <DropdownField
-              value={interval?.label}
+              value={
+                intervalsLoading
+                  ? "Loading intervals…"
+                  : intervalsError
+                  ? "Failed to load intervals"
+                  : interval?.label
+              }
               placeholder="Select interval"
+              disabled={intervalsLoading || intervalOptions.length === 0}
               onPress={() => setShowInterval(true)}
             />
+            {!intervalsLoading && intervalOptions.length === 0 ? (
+              <Text style={styles.helperText}>
+                No active intervals in this project. Ask an admin to set one up.
+              </Text>
+            ) : null}
           </View>
 
           <View style={styles.fieldGroup}>
-            <FieldLabel required>Start date</FieldLabel>
+            <FieldLabel>Start date</FieldLabel>
             <TouchableOpacity
               onPress={() => setShowDate(true)}
               activeOpacity={0.85}
               style={styles.dropdown}
             >
-              <CalendarRange size={16} color={theme.primary} strokeWidth={2.4} />
+              <CalendarRange
+                size={16}
+                color={theme.primary}
+                strokeWidth={2.4}
+              />
               <Text style={styles.dropdownText}>{formatDate(startDate)}</Text>
             </TouchableOpacity>
             {showDate ? (
@@ -462,7 +487,7 @@ export default function CreateRotationScreen() {
           </View>
         </Clay>
 
-        {/* ── Section: Rules ────────────────────────────── */}
+        {/* Rules */}
         <View style={styles.sectionHeader}>
           <View style={styles.sectionMarker} />
           <Text style={styles.groupLabel}>Rules</Text>
@@ -527,7 +552,7 @@ export default function CreateRotationScreen() {
           </View>
         </Clay>
 
-        {/* ── Actions ───────────────────────────────────── */}
+        {/* Actions */}
         <View style={styles.actions}>
           <TouchableOpacity
             onPress={handleCreate}
@@ -599,7 +624,7 @@ export default function CreateRotationScreen() {
 }
 
 /* ------------------------------------------------------------------ */
-/*  PickerModal — module scope so identity is stable across renders   */
+/*  PickerModal                                                       */
 /* ------------------------------------------------------------------ */
 
 interface PickerModalProps<T extends { id: string; label: string }> {
@@ -627,7 +652,10 @@ function PickerModal<T extends { id: string; label: string }>({
       onRequestClose={onClose}
     >
       <Pressable style={pickerStyles.overlay} onPress={onClose}>
-        <Pressable style={pickerStyles.card} onPress={(e) => e.stopPropagation()}>
+        <Pressable
+          style={pickerStyles.card}
+          onPress={(e) => e.stopPropagation()}
+        >
           <Text style={pickerStyles.title}>{title}</Text>
           <FlatList
             data={data}
@@ -733,11 +761,7 @@ const styles = StyleSheet.create({
     paddingBottom: SPACING.xxl,
     gap: SPACING.md,
   },
-
-  /* Floating back row */
-  backRow: {
-    paddingTop: SPACING.lg,
-  },
+  backRow: { paddingTop: SPACING.lg },
   backBtn: {
     width: 44,
     height: 44,
@@ -745,13 +769,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
-  /* Intro */
-  header: {
-    paddingTop: SPACING.sm,
-    paddingBottom: SPACING.sm,
-    gap: 4,
-  },
+  header: { paddingTop: SPACING.sm, paddingBottom: SPACING.sm, gap: 4 },
   eyebrow: {
     fontSize: TYPE.caption,
     fontWeight: "800",
@@ -773,8 +791,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     maxWidth: 340,
   },
-
-  /* Section labels */
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -795,15 +811,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     textTransform: "uppercase",
   },
-
-  /* Card wrapping all fields */
-  card: {
-    padding: SPACING.lg,
-    borderRadius: RADIUS.lg,
-    gap: SPACING.lg,
-  },
-
-  /* Fields */
+  card: { padding: SPACING.lg, borderRadius: RADIUS.lg, gap: SPACING.lg },
   fieldGroup: { gap: 6 },
   fieldRow: { flexDirection: "row", gap: SPACING.md },
   fieldLabel: {
@@ -821,8 +829,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     marginTop: -2,
   },
-
-  /* Recessed input wells */
   inputWell: {
     borderRadius: RADIUS.md,
     paddingHorizontal: SPACING.md + 2,
@@ -831,9 +837,7 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: CLAY.hairline,
   },
-  textAreaWell: {
-    paddingVertical: SPACING.md,
-  },
+  textAreaWell: { paddingVertical: SPACING.md },
   input: {
     fontSize: 14.5,
     color: CLAY.ink,
@@ -841,12 +845,7 @@ const styles = StyleSheet.create({
     padding: 0,
     minHeight: 26,
   },
-  textArea: {
-    minHeight: 66,
-    textAlignVertical: "top",
-  },
-
-  /* Dropdown */
+  textArea: { minHeight: 66, textAlignVertical: "top" },
   dropdown: {
     flexDirection: "row",
     alignItems: "center",
@@ -865,12 +864,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     flex: 1,
   },
-  dropdownPlaceholder: {
-    color: CLAY.inkFaint,
-    fontWeight: "500",
-  },
-
-  /* Actions */
+  dropdownPlaceholder: { color: CLAY.inkFaint, fontWeight: "500" },
   actions: { marginTop: SPACING.xxl, gap: SPACING.sm },
   primaryBtn: {
     paddingVertical: 15,

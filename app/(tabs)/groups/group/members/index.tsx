@@ -17,8 +17,6 @@ import { useAvailableMembersForInvitation } from "@/hooks/useAvailableMembersFor
 import { useInviteMembersToGroup } from "@/hooks/useInviteMembersToGroup";
 import { useLeaveGroupMutation } from "@/hooks/useLeaveGroup";
 import { useCallback, useMemo, useState } from "react";
-import type { ReactNode } from "react";
-import type { StyleProp, ViewStyle } from "react-native";
 import {
   ActivityIndicator,
   Alert,
@@ -26,6 +24,7 @@ import {
   KeyboardAvoidingView,
   Modal,
   Platform,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -34,22 +33,35 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
+
+import { useTabBarBottomInset } from "@/lib/layout/tabBar";
 
 /* ------------------------------------------------------------------ */
-/*  Design tokens — claymorphism system                               */
+/*  Design tokens — matched to groups tab                             */
 /* ------------------------------------------------------------------ */
+
+const SPACING = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 20,
+  xxl: 28,
+  huge: 40,
+} as const;
+const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
 
 const CLAY = {
-  canvas: "#E8EDF5",
-  surface: "#F3F6FB",
-  surfaceRaised: "#F7FAFE",
-  sunken: "#DFE6F0",
-  highlight: "#FFFFFF",
-  shade: "rgba(148, 163, 184, 0.55)",
+  canvas: "#F5F7FA",
+  surface: "#FFFFFF",
+  sunken: "#EDF1F7",
   ink: "#1E293B",
   inkSoft: "#64748B",
   inkFaint: "#94A3B8",
-  hairline: "rgba(100, 116, 139, 0.12)",
+  skeleton: "#E2E8F0",
+  hairline: "rgba(100, 116, 139, 0.14)",
 } as const;
 
 const ACCENT = {
@@ -57,25 +69,20 @@ const ACCENT = {
   greenSoft: "#DBEFE1",
   red: "#CF6B6B",
   redSoft: "#FAE3E3",
-  purple: "#7A6AC0",
-  purpleSoft: "#E6E2F7",
   navy: "#4B6FA6",
   navySoft: "#E1E9F5",
   amber: "#C08A3E",
   amberSoft: "#F7EAD8",
-  teal: "#3D9A92",
-  tealSoft: "#DBEFED",
 } as const;
-
-const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
-const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                           */
 /* ------------------------------------------------------------------ */
 
 const initials = (first?: string, last?: string) =>
-  `${(first?.[0] ?? "").toUpperCase()}${(last?.[0] ?? "").toUpperCase() || "?"}`;
+  `${(first?.[0] ?? "").toUpperCase()}${
+    (last?.[0] ?? "").toUpperCase() || "?"
+  }`;
 
 const formatJoined = (iso?: string) => {
   if (!iso) return "—";
@@ -87,96 +94,80 @@ const formatJoined = (iso?: string) => {
   });
 };
 
+const UUID_RE =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /* ------------------------------------------------------------------ */
-/*  Clay primitive                                                    */
+/*  Wrapper — validates params, then renders content                  */
+/*  (Hooks in the wrapper are always called unconditionally; the     */
+/*  content component has its own hooks and only mounts when valid.)  */
 /* ------------------------------------------------------------------ */
 
-function Clay({
-  children,
-  color = CLAY.surface,
-  radius = RADIUS.lg,
-  highlight = CLAY.highlight,
-  shade = CLAY.shade,
-  depth = 1,
-  style,
-  bodyStyle,
-}: {
-  children: ReactNode;
-  color?: string;
-  radius?: number;
-  highlight?: string;
-  shade?: string;
-  depth?: number;
-  style?: StyleProp<ViewStyle>;
-  bodyStyle?: StyleProp<ViewStyle>;
-}) {
-  const offset = 4 + depth * 2;
-  const drop = offset + 2;
+export default function GroupMembersPage() {
+  const router = useRouter();
+  const { group_id: groupId, groupName: groupNameParam } =
+    useLocalSearchParams<{
+      group_id: string;
+      groupName: string;
+    }>();
 
+  const hasValidGroup = !!groupId && UUID_RE.test(groupId);
+
+  if (!hasValidGroup) {
+    return (
+      <InvalidGroupScreen onBack={() => router.replace("/(tabs)/groups")} />
+    );
+  }
+
+  return <GroupMembersContent groupId={groupId} groupName={groupNameParam} />;
+}
+
+/* ─── Invalid params screen (no hooks after this in the wrapper) ── */
+
+function InvalidGroupScreen({ onBack }: { onBack: () => void }) {
   return (
-    <View
-      style={[
-        {
-          backgroundColor: color,
-          borderRadius: radius,
-          shadowColor: shade,
-          shadowOffset: { width: drop, height: drop },
-          shadowOpacity: 1,
-          shadowRadius: drop * 1.9,
-          elevation: 3 + depth * 3,
-        },
-        style,
-      ]}
-    >
-      <View
-        style={[
-          {
-            backgroundColor: color,
-            borderRadius: radius,
-            shadowColor: highlight,
-            shadowOffset: { width: -offset, height: -offset },
-            shadowOpacity: 1,
-            shadowRadius: offset * 1.5,
-          },
-          bodyStyle,
-        ]}
-      >
-        {children}
-      </View>
+    <View style={styles.root}>
+      <LinearGradient
+        colors={["#E8F5E9", "#F5F7FA"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.6, y: 0.5 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <View style={styles.invalidRoot}>
+          <View style={styles.invalidCard}>
+            <Text style={styles.invalidTitle}>Invalid group</Text>
+            <Text style={styles.invalidBody}>
+              We couldn't identify the group. Go back and pick it again.
+            </Text>
+            <TouchableOpacity
+              onPress={onBack}
+              activeOpacity={0.85}
+              style={styles.invalidBtn}
+            >
+              <Text style={styles.invalidBtnText}>Back to groups</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </SafeAreaView>
     </View>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/*  Screen                                                            */
+/*  Content — all hooks called unconditionally                        */
 /* ------------------------------------------------------------------ */
 
-export default function GroupMembersPage() {
-  const { theme } = useGlobalStorage();
+function GroupMembersContent({
+  groupId,
+  groupName,
+}: {
+  groupId: string;
+  groupName?: string;
+}) {
   const router = useRouter();
-
-  const { group_id: groupId, groupName: groupNameParam } = useLocalSearchParams<{
-    group_id: string;
-    groupName: string;
-  }>();
-
-  const isValidUUID =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-      groupId ?? ""
-    );
-
-  if (!groupId || !isValidUUID) {
-    return (
-      <SafeAreaView style={styles.invalidRoot}>
-        <Clay radius={RADIUS.lg} depth={1} bodyStyle={styles.invalidCard}>
-          <Text style={styles.invalidTitle}>Invalid group ID</Text>
-          <Text style={styles.invalidBody}>
-            Please go back and open the group again.
-          </Text>
-        </Clay>
-      </SafeAreaView>
-    );
-  }
+  const { theme } = useGlobalStorage();
+  const tabBarInset = useTabBarBottomInset();
 
   const {
     members,
@@ -221,23 +212,32 @@ export default function GroupMembersPage() {
     loadMore,
     search: searchAvailable,
     reset: resetAvailable,
-  } = useAvailableMembersForInvitation(groupId!);
+  } = useAvailableMembersForInvitation(groupId);
 
-  const {
-    inviteMembers,
-    loading: inviteLoading,
-    error: inviteError,
-  } = useInviteMembersToGroup();
+  const { inviteMembers, loading: inviteLoading } = useInviteMembersToGroup();
+
+  const [refreshing, setRefreshing] = useState(false);
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await refetchMembers();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refetchMembers]);
+
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/groups");
+  }, [router]);
 
   const rightAction = useCallback(() => {
     markRequestsAsSeen();
     router.push({
       pathname: "/(tabs)/groups/group/notifications",
-      params: { group: groupId, groupName: groupNameParam },
+      params: { group: groupId, groupName },
     });
-  }, [router, groupId, groupNameParam, markRequestsAsSeen]);
-
-  const leftAction = () => router.back();
+  }, [router, groupId, groupName, markRequestsAsSeen]);
 
   const filteredMembers = useMemo(() => {
     if (!searchInput.trim()) return members;
@@ -261,34 +261,41 @@ export default function GroupMembersPage() {
   };
 
   const toggleSelectMember = (memberId: string) => {
-    const newSet = new Set(selectedMembers);
-    if (newSet.has(memberId)) newSet.delete(memberId);
-    else newSet.add(memberId);
-    setSelectedMembers(newSet);
+    const next = new Set(selectedMembers);
+    if (next.has(memberId)) next.delete(memberId);
+    else next.add(memberId);
+    setSelectedMembers(next);
   };
 
   const handleSendInvites = async () => {
     if (selectedMembers.size === 0) {
-      Alert.alert("No selection", "Please select at least one member to invite.");
+      Alert.alert(
+        "No selection",
+        "Please select at least one member to invite."
+      );
       return;
     }
-    if (!groupId || !currentMemberId) {
-      Alert.alert("Error", "Missing group or member information.");
+    if (!currentMemberId) {
+      Alert.alert("Error", "Missing member information.");
       return;
     }
     const inviteeIds = Array.from(selectedMembers);
-    const result = await inviteMembers(groupId, currentMemberId, inviteeIds);
-    if (result && (result.status === "success" || result.status === "partial")) {
-      Alert.alert(
-        "Invitation Sent",
-        `${result.invited_count} invitation(s) sent.\n${result.skipped_count} skipped.`
-      );
-      setModalVisible(false);
-      refetchMembers();
-    } else if (inviteError) {
-      Alert.alert("Error", inviteError);
-    } else {
-      Alert.alert("Error", "Failed to send invitations. Please try again.");
+    try {
+      const result = await inviteMembers(groupId, currentMemberId, inviteeIds);
+      if (result?.status === "success" || result?.status === "partial") {
+        Alert.alert(
+          "Invitation Sent",
+          `${result.invited_count} invitation(s) sent.\n${result.skipped_count} skipped.`
+        );
+        setModalVisible(false);
+        refetchMembers();
+      } else if (result?.message) {
+        Alert.alert("Error", result.message);
+      } else {
+        Alert.alert("Error", "Failed to send invitations. Please try again.");
+      }
+    } catch (err: any) {
+      Alert.alert("Error", err?.message ?? "Failed to send invitations.");
     }
   };
 
@@ -308,8 +315,8 @@ export default function GroupMembersPage() {
   };
 
   const handleConfirmLeave = async () => {
-    if (!groupId || !currentMemberId) {
-      Alert.alert("Error", "Missing group or member information.");
+    if (!currentMemberId) {
+      Alert.alert("Error", "Missing member information.");
       return;
     }
     try {
@@ -331,25 +338,16 @@ export default function GroupMembersPage() {
     }
   };
 
-  /* ── Member row ──────────────────────────────────────── */
-  const MemberRow = ({
-    member,
-    isLast,
-  }: {
-    member: any;
-    isLast: boolean;
-  }) => {
+  /* ── Member row ── */
+  const MemberRow = ({ member, isLast }: { member: any; isLast: boolean }) => {
     const isMemberAdmin = member.member_role === "admin";
-
     return (
       <View style={[styles.memberRow, !isLast && styles.memberRowDivider]}>
         <View
           style={[
             styles.memberAvatar,
             {
-              backgroundColor: isMemberAdmin
-                ? ACCENT.navySoft
-                : CLAY.sunken,
+              backgroundColor: isMemberAdmin ? ACCENT.navySoft : CLAY.sunken,
             },
           ]}
         >
@@ -402,167 +400,184 @@ export default function GroupMembersPage() {
   };
 
   return (
-    <SafeAreaView style={styles.root} edges={["top"]}>
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* ── Floating back button row ──────────────────── */}
-        <View style={styles.backRow}>
-          <TouchableOpacity
-            onPress={leftAction}
-            activeOpacity={0.9}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <Clay radius={18} depth={1} bodyStyle={styles.backBtn}>
-              <ChevronLeft size={20} color={CLAY.ink} strokeWidth={2.6} />
-            </Clay>
-          </TouchableOpacity>
-        </View>
-
-        {/* ── Intro with floating bell (admins) ─────────── */}
-        <View style={styles.header}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.eyebrow}>MEMBERS</Text>
-            <Text style={styles.headerTitle} numberOfLines={1}>
-              {members.length} {members.length === 1 ? "member" : "members"}
-            </Text>
-            <Text style={styles.headerHint}>
-              Everyone in this group, sorted by join date.
-            </Text>
-          </View>
-
-          {isAdmin ? (
-            <TouchableOpacity
-              onPress={rightAction}
-              activeOpacity={0.9}
-              accessibilityRole="button"
-              accessibilityLabel="Join requests"
-              style={styles.bellWrap}
-            >
-              <Clay radius={18} depth={1} bodyStyle={styles.bellBody}>
-                <BellIcon size={20} color={CLAY.ink} strokeWidth={2.4} />
-                {requestsBadgeCount > 0 ? (
-                  <View style={styles.bellBadge}>
-                    <Text style={styles.bellBadgeText}>
-                      {requestsBadgeCount > 9 ? "9+" : requestsBadgeCount}
-                    </Text>
-                  </View>
-                ) : null}
-              </Clay>
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* ── Admin invite action ──────────────────────── */}
-        {isAdmin ? (
-          <TouchableOpacity
-            onPress={openInviteModal}
-            activeOpacity={0.9}
-            style={styles.inviteWrap}
-          >
-            <Clay radius={RADIUS.lg} depth={0} bodyStyle={styles.inviteBtn}>
-              <UserPlus size={15} color={ACCENT.navy} strokeWidth={2.4} />
-              <Text style={styles.inviteBtnText}>Invite members</Text>
-            </Clay>
-          </TouchableOpacity>
-        ) : null}
-
-        {/* ── Search ────────────────────────────────────── */}
-        <View style={styles.searchWrap}>
-          <Search size={16} color={CLAY.inkSoft} strokeWidth={2.4} />
-          <TextInput
-            inputMode="text"
-            value={searchInput}
-            onChangeText={handleSearch}
-            placeholder="Search by name or email"
-            placeholderTextColor={CLAY.inkFaint}
-            style={styles.searchInput}
-          />
-          {searchInput.length > 0 ? (
-            <TouchableOpacity onPress={() => setSearchInput("")} hitSlop={8}>
-              <X size={15} color={CLAY.inkSoft} strokeWidth={2.4} />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        {/* ── Section label ─────────────────────────────── */}
-        <View style={styles.sectionLabelRow}>
-          <View style={styles.sectionMarker} />
-          <Text style={styles.sectionLabel}>
-            {searchInput
-              ? `${filteredMembers.length} result${
-                  filteredMembers.length === 1 ? "" : "s"
-                }`
-              : "All members"}
-          </Text>
-        </View>
-
-        {/* ── Members card ──────────────────────────────── */}
-        {membersLoading ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator size="large" color={theme.primary} />
-            <Text style={styles.loadingText}>Loading members…</Text>
-          </View>
-        ) : membersError ? (
-          <View style={styles.listBlock}>
-            <Clay bodyStyle={styles.errorCard}>
-              <Text style={styles.errorText}>{membersError}</Text>
-            </Clay>
-          </View>
-        ) : filteredMembers.length === 0 ? (
-          <View style={styles.listBlock}>
-            <Clay bodyStyle={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>
-                {searchInput ? "No matches" : "No members yet"}
-              </Text>
-              <Text style={styles.emptyBody}>
-                {searchInput
-                  ? `Nothing matches "${searchInput}".`
-                  : "Members will appear here once they join."}
-              </Text>
-            </Clay>
-          </View>
-        ) : (
-          <View style={styles.listBlock}>
-            <Clay bodyStyle={styles.membersCard}>
-              {filteredMembers.map((m, i) => (
-                <MemberRow
-                  key={m.member_id}
-                  member={m}
-                  isLast={i === filteredMembers.length - 1}
-                />
-              ))}
-            </Clay>
-          </View>
-        )}
-
-        {/* ── Leave ribbon ──────────────────────────────── */}
-        <TouchableOpacity
-          onPress={handleLeavePress}
-          activeOpacity={0.9}
-          style={styles.leaveWrap}
+    <View style={styles.root}>
+      <StatusBar style="dark" translucent backgroundColor="transparent" />
+      <LinearGradient
+        colors={["#E8F5E9", "#F5F7FA"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.6, y: 0.5 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={{ paddingBottom: tabBarInset + 110 }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={ACCENT.green}
+              colors={[ACCENT.green]}
+            />
+          }
         >
-          <Clay radius={RADIUS.lg} depth={0} bodyStyle={styles.leaveRibbon}>
-            <LogOut size={16} color={ACCENT.red} strokeWidth={2.4} />
-            <Text style={styles.leaveRibbonText}>Leave group</Text>
-          </Clay>
-        </TouchableOpacity>
+          {/* Back row */}
+          <View style={styles.headerRow}>
+            <TouchableOpacity
+              onPress={handleBack}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              hitSlop={8}
+            >
+              <View style={styles.backBtn}>
+                <ChevronLeft size={22} color={CLAY.ink} strokeWidth={2.6} />
+              </View>
+            </TouchableOpacity>
+          </View>
 
-        <Text style={styles.footerNote}>
-          You cannot leave while you are in an active rotation.
-        </Text>
-      </ScrollView>
+          {/* Intro + bell */}
+          <View style={styles.intro}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.eyebrow}>MEMBERS</Text>
+              <Text style={styles.title} numberOfLines={1}>
+                {members.length} {members.length === 1 ? "member" : "members"}
+              </Text>
+              <Text style={styles.hint}>
+                Everyone in this group, sorted by join date.
+              </Text>
+            </View>
 
-      {/* ── Invite modal ──────────────────────────────────── */}
+            {isAdmin ? (
+              <TouchableOpacity
+                onPress={rightAction}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Join requests"
+                style={styles.bellWrap}
+              >
+                <View style={styles.bellBtn}>
+                  <BellIcon size={20} color={CLAY.ink} strokeWidth={2.4} />
+                  {requestsBadgeCount > 0 ? (
+                    <View style={styles.bellBadge}>
+                      <Text style={styles.bellBadgeText}>
+                        {requestsBadgeCount > 9 ? "9+" : requestsBadgeCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {/* Invite button */}
+          {isAdmin ? (
+            <View style={styles.inviteWrap}>
+              <TouchableOpacity
+                onPress={openInviteModal}
+                activeOpacity={0.85}
+                style={styles.inviteBtn}
+              >
+                <UserPlus size={16} color={ACCENT.navy} strokeWidth={2.4} />
+                <Text style={styles.inviteBtnText}>Invite members</Text>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {/* Search */}
+          <View style={styles.searchWrap}>
+            <Search size={16} color={CLAY.inkSoft} strokeWidth={2.4} />
+            <TextInput
+              inputMode="text"
+              value={searchInput}
+              onChangeText={handleSearch}
+              placeholder="Search by name or email"
+              placeholderTextColor={CLAY.inkFaint}
+              style={styles.searchInput}
+            />
+            {searchInput.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearchInput("")} hitSlop={8}>
+                <X size={15} color={CLAY.inkSoft} strokeWidth={2.4} />
+              </TouchableOpacity>
+            ) : null}
+          </View>
+
+          {/* Section label */}
+          <View style={styles.sectionLabelRow}>
+            <Text style={styles.sectionLabel}>
+              {searchInput
+                ? `${filteredMembers.length} result${
+                    filteredMembers.length === 1 ? "" : "s"
+                  }`
+                : "All members"}
+            </Text>
+          </View>
+
+          {/* Member list */}
+          {membersLoading ? (
+            <View style={styles.loadingWrap}>
+              <ActivityIndicator size="large" color={ACCENT.green} />
+              <Text style={styles.loadingText}>Loading members…</Text>
+            </View>
+          ) : membersError ? (
+            <View style={styles.listBlock}>
+              <View style={styles.errorCard}>
+                <Text style={styles.errorText}>{membersError}</Text>
+              </View>
+            </View>
+          ) : filteredMembers.length === 0 ? (
+            <View style={styles.listBlock}>
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>
+                  {searchInput ? "No matches" : "No members yet"}
+                </Text>
+                <Text style={styles.emptyBody}>
+                  {searchInput
+                    ? `Nothing matches "${searchInput}".`
+                    : "Members will appear here once they join."}
+                </Text>
+              </View>
+            </View>
+          ) : (
+            <View style={styles.listBlock}>
+              <View style={styles.membersCard}>
+                {filteredMembers.map((m, i) => (
+                  <MemberRow
+                    key={m.member_id}
+                    member={m}
+                    isLast={i === filteredMembers.length - 1}
+                  />
+                ))}
+              </View>
+            </View>
+          )}
+
+          {/* Leave ribbon */}
+          <View style={styles.leaveWrap}>
+            <TouchableOpacity
+              onPress={handleLeavePress}
+              activeOpacity={0.85}
+              style={styles.leaveRibbon}
+            >
+              <LogOut size={16} color={ACCENT.red} strokeWidth={2.4} />
+              <Text style={styles.leaveRibbonText}>Leave group</Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.footerNote}>
+            You cannot leave while you are in an active rotation.
+          </Text>
+        </ScrollView>
+      </SafeAreaView>
+
+      {/* Invite modal */}
       <Modal
         visible={modalVisible}
         animationType="slide"
         onRequestClose={() => setModalVisible(false)}
       >
-        <SafeAreaView style={styles.root}>
+        <SafeAreaView style={styles.root} edges={["top"]}>
           <View style={styles.modalHeader}>
             <View style={{ flex: 1, gap: 3 }}>
               <Text style={styles.modalEyebrow}>INVITE</Text>
@@ -602,11 +617,11 @@ export default function GroupMembersPage() {
               return (
                 <TouchableOpacity
                   onPress={() => toggleSelectMember(item.member_id)}
-                  activeOpacity={0.9}
+                  activeOpacity={0.85}
                   style={styles.inviteRowWrap}
                 >
-                  <Clay
-                    bodyStyle={[
+                  <View
+                    style={[
                       styles.inviteRow,
                       isSelected && styles.inviteRowSelected,
                     ]}
@@ -644,7 +659,7 @@ export default function GroupMembersPage() {
                         <Check size={12} color="#fff" strokeWidth={3} />
                       ) : null}
                     </View>
-                  </Clay>
+                  </View>
                 </TouchableOpacity>
               );
             }}
@@ -652,18 +667,22 @@ export default function GroupMembersPage() {
             onEndReachedThreshold={0.3}
             ListFooterComponent={
               availableLoading ? (
-                <ActivityIndicator size="small" style={{ marginVertical: 12 }} />
+                <ActivityIndicator
+                  size="small"
+                  style={{ marginVertical: 12 }}
+                  color={ACCENT.green}
+                />
               ) : null
             }
             ListEmptyComponent={
               !availableLoading && availableMembers.length === 0 ? (
                 <View style={styles.inviteListContent}>
-                  <Clay bodyStyle={styles.emptyCard}>
+                  <View style={styles.emptyCard}>
                     <Text style={styles.emptyTitle}>No one to invite</Text>
                     <Text style={styles.emptyBody}>
                       There are no eligible members available right now.
                     </Text>
-                  </Clay>
+                  </View>
                 </View>
               ) : null
             }
@@ -673,16 +692,11 @@ export default function GroupMembersPage() {
             <TouchableOpacity
               onPress={handleSendInvites}
               disabled={inviteLoading || selectedMembers.size === 0}
-              activeOpacity={0.9}
+              activeOpacity={0.85}
               style={{ flex: 1 }}
             >
-              <Clay
-                color={theme.primary}
-                radius={RADIUS.lg}
-                depth={1}
-                highlight="rgba(255,255,255,0.34)"
-                shade="rgba(12, 45, 22, 0.42)"
-                bodyStyle={[
+              <View
+                style={[
                   styles.primaryBtn,
                   (inviteLoading || selectedMembers.size === 0) && {
                     opacity: 0.6,
@@ -698,13 +712,13 @@ export default function GroupMembersPage() {
                       }`
                     : "Send invites"}
                 </Text>
-              </Clay>
+              </View>
             </TouchableOpacity>
           </View>
         </SafeAreaView>
       </Modal>
 
-      {/* ── Leave — reason ───────────────────────────────── */}
+      {/* Leave — reason */}
       <Modal
         visible={leaveModalVisible}
         animationType="slide"
@@ -721,7 +735,7 @@ export default function GroupMembersPage() {
             onPress={() => setLeaveModalVisible(false)}
           />
           <View style={styles.sheetWrap}>
-            <Clay radius={RADIUS.xl} depth={2} bodyStyle={styles.sheet}>
+            <View style={styles.sheet}>
               <View style={styles.sheetHandle} />
               <View style={styles.sheetHeader}>
                 <Text style={styles.sheetTitle}>Why are you leaving?</Text>
@@ -760,26 +774,21 @@ export default function GroupMembersPage() {
 
               <TouchableOpacity
                 onPress={handleLeaveReasonContinue}
-                activeOpacity={0.9}
+                activeOpacity={0.85}
                 style={{ marginTop: SPACING.md }}
               >
-                <Clay
-                  color={ACCENT.red}
-                  radius={RADIUS.lg}
-                  depth={1}
-                  highlight="rgba(255,255,255,0.28)"
-                  shade="rgba(120, 40, 40, 0.35)"
-                  bodyStyle={styles.primaryBtn}
+                <View
+                  style={[styles.primaryBtn, { backgroundColor: ACCENT.red }]}
                 >
                   <Text style={styles.primaryBtnText}>Continue</Text>
-                </Clay>
+                </View>
               </TouchableOpacity>
-            </Clay>
+            </View>
           </View>
         </KeyboardAvoidingView>
       </Modal>
 
-      {/* ── Leave — confirm ──────────────────────────────── */}
+      {/* Leave — confirm */}
       <Modal
         visible={confirmLeaveVisible}
         animationType="fade"
@@ -787,12 +796,7 @@ export default function GroupMembersPage() {
         onRequestClose={() => setConfirmLeaveVisible(false)}
       >
         <View style={styles.confirmBackdrop}>
-          <Clay
-            radius={RADIUS.xl}
-            depth={2}
-            style={styles.confirmShell}
-            bodyStyle={styles.confirmCard}
-          >
+          <View style={styles.confirmCard}>
             <Text style={styles.confirmTitle}>Leave group?</Text>
             <Text style={styles.confirmBody}>
               This action cannot be undone. You will lose access to all group
@@ -804,7 +808,7 @@ export default function GroupMembersPage() {
                   setConfirmLeaveVisible(false);
                   setLeaveModalVisible(true);
                 }}
-                activeOpacity={0.9}
+                activeOpacity={0.85}
                 style={styles.confirmBtnGhost}
               >
                 <Text style={styles.confirmBtnGhostText}>Go back</Text>
@@ -812,16 +816,11 @@ export default function GroupMembersPage() {
               <TouchableOpacity
                 onPress={handleConfirmLeave}
                 disabled={leaveGroupMutation.isPending}
-                activeOpacity={0.9}
+                activeOpacity={0.85}
                 style={{ flex: 1 }}
               >
-                <Clay
-                  color={ACCENT.red}
-                  radius={RADIUS.md}
-                  depth={0}
-                  highlight="rgba(255,255,255,0.28)"
-                  shade="rgba(120, 40, 40, 0.32)"
-                  bodyStyle={[
+                <View
+                  style={[
                     styles.confirmBtnPrimary,
                     leaveGroupMutation.isPending && { opacity: 0.7 },
                   ]}
@@ -829,13 +828,13 @@ export default function GroupMembersPage() {
                   <Text style={styles.confirmBtnPrimaryText}>
                     {leaveGroupMutation.isPending ? "Leaving…" : "Yes, leave"}
                   </Text>
-                </Clay>
+                </View>
               </TouchableOpacity>
             </View>
-          </Clay>
+          </View>
         </View>
       </Modal>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -845,12 +844,12 @@ export default function GroupMembersPage() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: CLAY.canvas },
-  scrollContent: { paddingBottom: SPACING.xxl },
+  safe: { flex: 1 },
+  scroll: { flex: 1 },
 
-  /* Invalid group */
+  /* Invalid params */
   invalidRoot: {
     flex: 1,
-    backgroundColor: CLAY.canvas,
     justifyContent: "center",
     alignItems: "center",
     padding: SPACING.xl,
@@ -858,17 +857,15 @@ const styles = StyleSheet.create({
   invalidCard: {
     padding: SPACING.xl,
     borderRadius: RADIUS.lg,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
     alignItems: "center",
     gap: 6,
     width: "100%",
     maxWidth: 320,
   },
-  invalidTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-    color: CLAY.ink,
-    letterSpacing: -0.2,
-  },
+  invalidTitle: { fontSize: 15, fontWeight: "800", color: CLAY.ink },
   invalidBody: {
     fontSize: 13,
     color: CLAY.inkSoft,
@@ -876,22 +873,34 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontWeight: "500",
   },
+  invalidBtn: {
+    marginTop: SPACING.md,
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.md,
+    borderRadius: RADIUS.md,
+    backgroundColor: ACCENT.green,
+  },
+  invalidBtnText: { color: "#fff", fontWeight: "800", fontSize: 13 },
 
-  /* Floating back row */
-  backRow: {
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.lg,
+  /* Back row */
+  headerRow: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xs,
   },
   backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
 
-  /* Intro with floating bell */
-  header: {
+  /* Intro */
+  intro: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
@@ -904,38 +913,37 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "800",
     color: CLAY.inkFaint,
-    letterSpacing: 1.2,
+    letterSpacing: 1.5,
   },
-  headerTitle: {
+  title: {
     fontSize: 26,
-    fontWeight: "800",
+    fontWeight: "900",
     color: CLAY.ink,
     letterSpacing: -0.8,
   },
-  headerHint: {
-    fontSize: 12.5,
-    color: CLAY.inkSoft,
-    fontWeight: "500",
-    marginTop: 2,
-  },
+  hint: { fontSize: 13, color: CLAY.inkSoft, fontWeight: "500", marginTop: 2 },
 
-  /* Bell button */
+  /* Bell */
   bellWrap: { position: "relative" },
-  bellBody: {
-    width: 48,
-    height: 48,
+  bellBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
     position: "relative",
   },
   bellBadge: {
     position: "absolute",
-    top: -4,
-    right: -4,
-    minWidth: 20,
-    height: 20,
-    borderRadius: 10,
-    paddingHorizontal: 5,
+    top: -2,
+    right: -2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    paddingHorizontal: 4,
     backgroundColor: ACCENT.red,
     alignItems: "center",
     justifyContent: "center",
@@ -949,28 +957,20 @@ const styles = StyleSheet.create({
     lineHeight: 12,
   },
 
-  /* Invite button */
-  inviteWrap: {
-    marginHorizontal: SPACING.xl,
-    marginTop: SPACING.sm,
-  },
+  /* Invite */
+  inviteWrap: { marginHorizontal: SPACING.xl, marginTop: SPACING.xs },
   inviteBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
     paddingVertical: SPACING.md + 2,
-    paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.lg,
+    backgroundColor: ACCENT.navySoft,
   },
-  inviteBtnText: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: ACCENT.navy,
-    letterSpacing: 0.1,
-  },
+  inviteBtnText: { fontSize: 13, fontWeight: "800", color: ACCENT.navy },
 
-  /* Search — recessed well */
+  /* Search */
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -993,18 +993,9 @@ const styles = StyleSheet.create({
 
   /* Section label */
   sectionLabelRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
     paddingHorizontal: SPACING.xl,
     marginTop: SPACING.xl,
     marginBottom: SPACING.md,
-  },
-  sectionMarker: {
-    width: 4,
-    height: 14,
-    borderRadius: 2,
-    backgroundColor: CLAY.ink,
   },
   sectionLabel: {
     fontSize: 12,
@@ -1016,11 +1007,14 @@ const styles = StyleSheet.create({
 
   listBlock: { paddingHorizontal: SPACING.xl },
 
-  /* Members card */
+  /* Member card */
   membersCard: {
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.xs,
     borderRadius: RADIUS.lg,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
   memberRow: {
     flexDirection: "row",
@@ -1039,38 +1033,22 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
   },
-  memberAvatarText: {
-    fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: 0.4,
-  },
+  memberAvatarText: { fontSize: 15, fontWeight: "800", letterSpacing: 0.4 },
   memberName: {
     fontSize: 14.5,
     fontWeight: "700",
     color: CLAY.ink,
     letterSpacing: -0.2,
   },
-  memberEmail: {
-    fontSize: 12.5,
-    color: CLAY.inkSoft,
-    fontWeight: "500",
-  },
+  memberEmail: { fontSize: 12.5, color: CLAY.inkSoft, fontWeight: "500" },
   memberMeta: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.sm,
     marginTop: SPACING.xs,
   },
-  memberMetaText: {
-    fontSize: 11,
-    color: CLAY.inkFaint,
-    fontWeight: "600",
-  },
-  rolePill: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-  },
+  memberMetaText: { fontSize: 11, color: CLAY.inkFaint, fontWeight: "600" },
+  rolePill: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8 },
   rolePillText: {
     fontSize: 9.5,
     fontWeight: "800",
@@ -1078,20 +1056,15 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
 
-  /* Loading / empty / error */
-  loadingWrap: {
-    paddingVertical: 60,
-    alignItems: "center",
-    gap: 10,
-  },
-  loadingText: {
-    fontSize: 12.5,
-    color: CLAY.inkSoft,
-    fontWeight: "500",
-  },
+  /* Loading / error / empty */
+  loadingWrap: { paddingVertical: 60, alignItems: "center", gap: 10 },
+  loadingText: { fontSize: 12.5, color: CLAY.inkSoft, fontWeight: "500" },
   errorCard: {
     padding: SPACING.xl,
     borderRadius: RADIUS.lg,
+    backgroundColor: ACCENT.redSoft,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(207, 107, 107, 0.3)",
     alignItems: "center",
   },
   errorText: {
@@ -1103,15 +1076,13 @@ const styles = StyleSheet.create({
   emptyCard: {
     padding: SPACING.xl,
     borderRadius: RADIUS.lg,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
     alignItems: "center",
     gap: 4,
   },
-  emptyTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: CLAY.ink,
-    letterSpacing: -0.2,
-  },
+  emptyTitle: { fontSize: 14, fontWeight: "800", color: CLAY.ink },
   emptyBody: {
     fontSize: 12.5,
     color: CLAY.inkSoft,
@@ -1121,10 +1092,7 @@ const styles = StyleSheet.create({
   },
 
   /* Leave ribbon */
-  leaveWrap: {
-    marginHorizontal: SPACING.xl,
-    marginTop: SPACING.xxl,
-  },
+  leaveWrap: { marginHorizontal: SPACING.xl, marginTop: SPACING.xxl },
   leaveRibbon: {
     flexDirection: "row",
     alignItems: "center",
@@ -1134,12 +1102,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     backgroundColor: ACCENT.redSoft,
   },
-  leaveRibbonText: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: ACCENT.red,
-    letterSpacing: 0.1,
-  },
+  leaveRibbonText: { fontSize: 14, fontWeight: "800", color: ACCENT.red },
   footerNote: {
     textAlign: "center",
     fontSize: 11.5,
@@ -1150,7 +1113,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
 
-  /* Modal (invite) */
+  /* Invite modal */
   modalHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1208,9 +1171,13 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
     padding: SPACING.md,
     borderRadius: RADIUS.lg,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
   inviteRowSelected: {
     backgroundColor: ACCENT.navySoft,
+    borderColor: ACCENT.navy,
   },
   selectCircle: {
     width: 22,
@@ -1232,11 +1199,13 @@ const styles = StyleSheet.create({
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: CLAY.hairline,
   },
+
   primaryBtn: {
-    paddingVertical: 15,
-    borderRadius: RADIUS.lg,
+    paddingVertical: 14,
+    borderRadius: RADIUS.md,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: ACCENT.green,
   },
   primaryBtnText: {
     color: "#fff",
@@ -1245,7 +1214,7 @@ const styles = StyleSheet.create({
     letterSpacing: -0.2,
   },
 
-  /* Leave sheet */
+  /* Leave sheets */
   modalBackdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.5)" },
   sheetWrap: {
     position: "absolute",
@@ -1258,6 +1227,7 @@ const styles = StyleSheet.create({
     borderTopRightRadius: RADIUS.xl,
     padding: SPACING.xl,
     paddingBottom: Platform.OS === "ios" ? 40 : 24,
+    backgroundColor: CLAY.surface,
   },
   sheetHandle: {
     alignSelf: "center",
@@ -1313,14 +1283,12 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(15,23,42,0.55)",
     padding: SPACING.xl,
   },
-  confirmShell: {
+  confirmCard: {
     width: "100%",
     maxWidth: 380,
-    borderRadius: RADIUS.xl,
-  },
-  confirmCard: {
     padding: SPACING.xl,
     borderRadius: RADIUS.xl,
+    backgroundColor: CLAY.surface,
     gap: SPACING.sm,
   },
   confirmTitle: {
@@ -1338,10 +1306,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
     marginBottom: SPACING.md,
   },
-  confirmActions: {
-    flexDirection: "row",
-    gap: SPACING.sm,
-  },
+  confirmActions: { flexDirection: "row", gap: SPACING.sm },
   confirmBtnGhost: {
     flex: 1,
     paddingVertical: 14,
@@ -1349,20 +1314,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     backgroundColor: CLAY.sunken,
   },
-  confirmBtnGhostText: {
-    color: CLAY.ink,
-    fontWeight: "700",
-    fontSize: 14,
-  },
+  confirmBtnGhostText: { color: CLAY.ink, fontWeight: "700", fontSize: 14 },
   confirmBtnPrimary: {
     paddingVertical: 14,
     borderRadius: RADIUS.md,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: ACCENT.red,
   },
-  confirmBtnPrimaryText: {
-    color: "#fff",
-    fontWeight: "800",
-    fontSize: 14,
-  },
+  confirmBtnPrimaryText: { color: "#fff", fontWeight: "800", fontSize: 14 },
 });

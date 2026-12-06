@@ -90,7 +90,14 @@ const ACCENT = {
 
 const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
 const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
-const TYPE = { caption: 11, label: 12, body: 14, h3: 16, h2: 20, h1: 26 } as const;
+const TYPE = {
+  caption: 11,
+  label: 12,
+  body: 14,
+  h3: 16,
+  h2: 20,
+  h1: 26,
+} as const;
 
 /** Semantic tones, desaturated to sit on the clay canvas. */
 const SEMANTIC = {
@@ -234,9 +241,8 @@ export default function RotationDetailScreen() {
 
   const acceptedCount = useMemo(
     () =>
-      (invitedMembers ?? []).filter(
-        (m) => m.invitation_status === "accepted"
-      ).length,
+      (invitedMembers ?? []).filter((m) => m.invitation_status === "accepted")
+        .length,
     [invitedMembers]
   );
 
@@ -439,16 +445,15 @@ export default function RotationDetailScreen() {
             {canDelete ? (
               <TouchableOpacity
                 onPress={() =>
-                  handleDeleteInvite(item.id, item.rotation_plan_id)
+                  handleDeleteInvite(
+                    item.rotation_plan_invite_id,
+                    item.rotation_plan_id
+                  )
                 }
                 hitSlop={8}
                 activeOpacity={0.9}
               >
-                <Clay
-                  radius={RADIUS.sm}
-                  depth={0}
-                  bodyStyle={styles.rowAction}
-                >
+                <Clay radius={RADIUS.sm} depth={0} bodyStyle={styles.rowAction}>
                   <Text style={styles.rowActionText}>Remove</Text>
                 </Clay>
               </TouchableOpacity>
@@ -475,10 +480,7 @@ export default function RotationDetailScreen() {
             >
               <View style={styles.cycleLeft}>
                 <View
-                  style={[
-                    styles.cycleIndex,
-                    { backgroundColor: CLAY.sunken },
-                  ]}
+                  style={[styles.cycleIndex, { backgroundColor: CLAY.sunken }]}
                 >
                   <Text style={styles.cycleIndexText}>
                     {item.cycleName.replace(/[^0-9]/g, "") || "•"}
@@ -540,11 +542,7 @@ export default function RotationDetailScreen() {
                     strokeWidth={2.4}
                   />
                 ) : (
-                  <ChevronUp
-                    size={16}
-                    color={CLAY.inkSoft}
-                    strokeWidth={2.4}
-                  />
+                  <ChevronUp size={16} color={CLAY.inkSoft} strokeWidth={2.4} />
                 )}
               </View>
             </TouchableOpacity>
@@ -552,8 +550,7 @@ export default function RotationDetailScreen() {
             {!isCollapsed ? (
               <View style={styles.cycleEvents}>
                 {item.members.map((member) => {
-                  const isYou =
-                    params.group_member_id === member.member_id;
+                  const isYou = params.group_member_id === member.member_id;
                   const isDebit = member.amountType === "debit";
                   const isDone = member.status !== "upcoming";
 
@@ -569,9 +566,7 @@ export default function RotationDetailScreen() {
                         style={[
                           styles.avatarSmall,
                           {
-                            backgroundColor: isYou
-                              ? ACCENT.green
-                              : CLAY.sunken,
+                            backgroundColor: isYou ? ACCENT.green : CLAY.sunken,
                           },
                         ]}
                       >
@@ -630,8 +625,11 @@ export default function RotationDetailScreen() {
     [rotationStatus, renderPendingMember, renderCycle]
   );
 
-  const keyExtractor = useCallback((item: any) => item.id, []);
-
+  const keyExtractor = useCallback(
+    (item: any) =>
+      item.rotation_plan_invite_id ?? item.id ?? item.rotation_plan_id,
+    []
+  );
   /* ── Header ────────────────────────────────────────────── */
   const statusColor = STATUS_COLORS[rotationStatus];
 
@@ -764,11 +762,7 @@ export default function RotationDetailScreen() {
           accessibilityRole="button"
           accessibilityLabel="Plan settings"
         >
-          <Clay
-            radius={RADIUS.lg}
-            depth={0}
-            bodyStyle={styles.settingsBtn}
-          >
+          <Clay radius={RADIUS.lg} depth={0} bodyStyle={styles.settingsBtn}>
             <Settings2 size={18} color={CLAY.ink} strokeWidth={2.2} />
           </Clay>
         </TouchableOpacity>
@@ -782,10 +776,7 @@ export default function RotationDetailScreen() {
               style={[
                 styles.progressBarFill,
                 {
-                  width: `${Math.min(
-                    Math.max(progress_percentage, 0),
-                    100
-                  )}%`,
+                  width: `${Math.min(Math.max(progress_percentage, 0), 100)}%`,
                   backgroundColor: SEMANTIC.success,
                 },
               ]}

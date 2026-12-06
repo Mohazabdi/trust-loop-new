@@ -1,5 +1,6 @@
+// hooks/useGetRotationPlanReport.ts
 import { useQuery } from "@tanstack/react-query";
-import { supabaseGroups } from "@/lib/mysupabase/supabase";
+import { supabaseRotations } from "@/lib/mysupabase/supabase"; // ← changed
 
 interface PlanReport {
   plan_info: {
@@ -24,7 +25,6 @@ interface PlanReport {
     total_contributed_all: number;
     total_collected_all: number;
     total_disbursed_all: number;
-    
   };
 }
 
@@ -32,7 +32,7 @@ export function useGetRotationPlanReport(rotationPlanId?: string) {
   return useQuery<PlanReport>({
     queryKey: ["rotation_plan_report", rotationPlanId],
     queryFn: async () => {
-      const { data, error } = await supabaseGroups.rpc(
+      const { data, error } = await supabaseRotations.rpc(
         "get_rotation_plan_report",
         { p_rotation_plan_id: rotationPlanId }
       );

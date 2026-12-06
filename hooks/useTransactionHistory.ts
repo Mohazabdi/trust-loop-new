@@ -4,8 +4,6 @@ import { TransactionHistory } from "@/lib/types/transaction_history";
 import { useQuery } from "@tanstack/react-query";
 
 export function useTransactionHistory(entity_id?: string) {
-  console.log("Entity ID", entity_id);
-
   return useQuery<TransactionHistory[] | []>({
     queryKey: ["transaction_history", entity_id],
     queryFn: async () => {
@@ -29,7 +27,7 @@ export function useTransactionHistory(entity_id?: string) {
 
       return data.data.transaction_history ?? [];
     },
-    enabled: !!entity_id,       // only run when we actually have an ID
+    enabled: !!entity_id, // only run when we actually have an ID
     staleTime: 5 * 60 * 1000,
   });
 }

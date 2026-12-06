@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { StyleProp, ViewStyle } from "react-native";
 import {
   ActivityIndicator,
@@ -30,9 +30,7 @@ import { useMemberData } from "@/hooks/useMemberData";
 import { useGlobalStorage } from "@/store/useGlobalStorage";
 import { useGroupStorage } from "@/store/useGroupStorage";
 
-/* ------------------------------------------------------------------ */
-/*  Design tokens — claymorphism system                               */
-/* ------------------------------------------------------------------ */
+/* ─── Tokens ─────────────────────────────────────────────────────── */
 
 const CLAY = {
   canvas: "#E8EDF5",
@@ -65,29 +63,33 @@ const ACCENT = {
 
 const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
 const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
-const TYPE = { caption: 11, label: 12, body: 14, h3: 16, h2: 20, h1: 26 } as const;
+const TYPE = {
+  caption: 11,
+  label: 12,
+  body: 14,
+  h3: 16,
+  h2: 20,
+  h1: 26,
+} as const;
 
-/** Status colours, muted to sit on the clay canvas. */
 const STATUS_COLORS = {
   active: ACCENT.green,
   dormant: ACCENT.neutral,
-  paused: ACCENT.amber,
-  complete: ACCENT.navy,
+  completed: ACCENT.navy,
+  deleted: ACCENT.red,
 } as const;
 
 const STATUS_SOFT: Record<keyof typeof STATUS_COLORS, string> = {
   active: ACCENT.greenSoft,
   dormant: ACCENT.neutralSoft,
-  paused: ACCENT.amberSoft,
-  complete: ACCENT.navySoft,
+  completed: ACCENT.navySoft,
+  deleted: ACCENT.redSoft,
 };
 
 type StatusKey = keyof typeof STATUS_COLORS;
-type FilterKey = "all" | StatusKey;
+type FilterKey = "all" | Exclude<StatusKey, "deleted">;
 
-/* ------------------------------------------------------------------ */
-/*  Clay primitive                                                    */
-/* ------------------------------------------------------------------ */
+/* ─── Clay primitive ────────────────────────────────────────────── */
 
 function Clay({
   children,
@@ -110,7 +112,6 @@ function Clay({
 }) {
   const offset = 4 + depth * 2;
   const drop = offset + 2;
-
   return (
     <View
       style={[
@@ -145,9 +146,7 @@ function Clay({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Screen                                                            */
-/* ------------------------------------------------------------------ */
+/* ─── Screen ─────────────────────────────────────────────────────── */
 
 export default function MyRotationsScreen() {
   const router = useRouter();
@@ -159,8 +158,6 @@ export default function MyRotationsScreen() {
     member_role: string;
   }>();
 
-  /* ── Resolve group_member_id from 3 sources, in order ────────── */
-  /* Using `||` (not `??`) so empty strings fall through.          */
   const { data: member } = useMemberData();
   const { data: groupMemberDetail } = useGroupMemberDetail(
     params.group_id,
@@ -172,7 +169,6 @@ export default function MyRotationsScreen() {
     storedGroupMemberId ||
     groupMemberDetail?.id ||
     undefined;
-
   const resolvedGroupId = params.group_id;
 
   const [search, setSearch] = useState("");
@@ -183,11 +179,13 @@ export default function MyRotationsScreen() {
     data: rotations,
     refetch,
     isRefetching,
+    isLoading: queryLoading,
+    isError,
+    error,
   } = useGetGroupMemberRotationPlans(resolvedGroupMemberId);
 
   const isAdmin = params.member_role === "admin";
 
-  /* ── Handlers ───────────────────────────────────────────────── */
   const handleBack = useCallback(() => router.back(), [router]);
   const handleNotifications = useCallback(
     () => setIsNotificationOpen(true),
@@ -228,8 +226,10 @@ export default function MyRotationsScreen() {
     }
   }, [refetch]);
 
-  /* ── Derived data ───────────────────────────────────────────── */
-  const allRotations = rotations ?? [];
+  const allRotations = useMemo(() => {
+    const list = rotations ?? [];
+    return list.filter((r: any) => r.rotation_status !== "deleted");
+  }, [rotations]);
 
   const counts = useMemo(
     () => ({
@@ -238,8 +238,8 @@ export default function MyRotationsScreen() {
         .length,
       dormant: allRotations.filter((r: any) => r.rotation_status === "dormant")
         .length,
-      complete: allRotations.filter(
-        (r: any) => r.rotation_status === "complete"
+      completed: allRotations.filter(
+        (r: any) => r.rotation_status === "completed"
       ).length,
     }),
     [allRotations]
@@ -247,9 +247,8 @@ export default function MyRotationsScreen() {
 
   const filteredRotations = useMemo(() => {
     let list = allRotations;
-    if (filter !== "all") {
+    if (filter !== "all")
       list = list.filter((r: any) => r.rotation_status === filter);
-    }
     if (search.trim()) {
       const q = search.toLowerCase();
       list = list.filter(
@@ -264,15 +263,20 @@ export default function MyRotationsScreen() {
   const grouped = useMemo(() => {
     const byStatus: Record<string, any[]> = {};
     for (const r of filteredRotations) {
-      const key = r.rotation_status ?? "dormant";
+      const raw = r.rotation_status;
+      const key: StatusKey =
+        raw === "active" || raw === "dormant" || raw === "completed"
+          ? raw
+          : "dormant";
       (byStatus[key] ??= []).push(r);
     }
     return byStatus;
   }, [filteredRotations]);
 
-  const sectionOrder: StatusKey[] = ["active", "dormant", "paused", "complete"];
+  const sectionOrder: StatusKey[] = ["active", "dormant", "completed"];
 
-  /* ── Render helpers ─────────────────────────────────────────── */
+  /* ─── Render helpers ────────────────────────────────────────── */
+
   const FilterChip = ({
     label,
     value,
@@ -293,17 +297,12 @@ export default function MyRotationsScreen() {
           shade={selected ? "rgba(12, 45, 22, 0.32)" : CLAY.shade}
           bodyStyle={[styles.chip, selected && styles.chipSelected]}
         >
-          <Text
-            style={[styles.chipText, selected && styles.chipTextSelected]}
-          >
+          <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
             {label}
           </Text>
           {count !== undefined && count > 0 ? (
             <View
-              style={[
-                styles.chipCount,
-                selected && styles.chipCountSelected,
-              ]}
+              style={[styles.chipCount, selected && styles.chipCountSelected]}
             >
               <Text
                 style={[
@@ -321,21 +320,25 @@ export default function MyRotationsScreen() {
   };
 
   const RotationCard = ({ rotation }: { rotation: any }) => {
-    const status = (rotation.rotation_status ?? "dormant") as StatusKey;
+    const rawStatus = rotation.rotation_status;
+    const status: StatusKey =
+      rawStatus === "active" ||
+      rawStatus === "dormant" ||
+      rawStatus === "completed"
+        ? rawStatus
+        : "dormant";
     const statusColor = STATUS_COLORS[status];
     const statusSoft = STATUS_SOFT[status];
-    const { data: progress } = useGetRotationProgress(rotation.rotation_plan_id);
+
+    const { data: progress } = useGetRotationProgress(
+      rotation.rotation_plan_id
+    );
     const pct = Math.round(progress?.progress_percentage ?? 0);
 
-    /* Context line — one sentence that tells the user what's happening */
     let contextLine = "";
-    if (status === "dormant") {
-      contextLine = "Waiting for members to join";
-    } else if (status === "complete") {
-      contextLine = "Cycle finished";
-    } else {
-      contextLine = `${pct}% complete`;
-    }
+    if (status === "dormant") contextLine = "Waiting for members to join";
+    else if (status === "completed") contextLine = "Cycle finished";
+    else contextLine = `${pct}% complete`;
 
     return (
       <TouchableOpacity
@@ -343,17 +346,13 @@ export default function MyRotationsScreen() {
         activeOpacity={0.9}
       >
         <Clay bodyStyle={styles.card}>
-          {/* Top row: type badge + status */}
           <View style={styles.cardTopRow}>
-            <View
-              style={[styles.typeBadge, { backgroundColor: statusSoft }]}
-            >
+            <View style={[styles.typeBadge, { backgroundColor: statusSoft }]}>
               <RefreshCcw size={11} color={statusColor} strokeWidth={2.6} />
               <Text style={[styles.typeBadgeText, { color: statusColor }]}>
                 Rotation
               </Text>
             </View>
-
             <View style={styles.statusGroup}>
               <View
                 style={[styles.statusDot, { backgroundColor: statusColor }]}
@@ -362,19 +361,13 @@ export default function MyRotationsScreen() {
             </View>
           </View>
 
-          {/* Name row with chevron */}
           <View style={styles.cardTitleRow}>
             <Text style={styles.cardTitle} numberOfLines={1}>
               {rotation.rotation_name ?? "Untitled rotation"}
             </Text>
-            <ChevronRight
-              size={16}
-              color={CLAY.inkFaint}
-              strokeWidth={2.4}
-            />
+            <ChevronRight size={16} color={CLAY.inkFaint} strokeWidth={2.4} />
           </View>
 
-          {/* Progress bar */}
           <View style={styles.progressTrack}>
             <View
               style={[
@@ -387,7 +380,6 @@ export default function MyRotationsScreen() {
             />
           </View>
 
-          {/* Progress label */}
           <View style={styles.cardFooterRow}>
             <Text style={styles.cardContext}>{contextLine}</Text>
             {rotation.amount_collectable ? (
@@ -404,9 +396,7 @@ export default function MyRotationsScreen() {
   const EmptyState = () => (
     <View style={styles.emptyWrap}>
       <Clay bodyStyle={styles.emptyCard}>
-        <View
-          style={[styles.emptyIcon, { backgroundColor: ACCENT.navySoft }]}
-        >
+        <View style={[styles.emptyIcon, { backgroundColor: ACCENT.navySoft }]}>
           <RefreshCcw size={26} color={ACCENT.navy} strokeWidth={1.8} />
         </View>
         <Text style={styles.emptyTitle}>
@@ -444,7 +434,58 @@ export default function MyRotationsScreen() {
     </View>
   );
 
-  const isLoading = !rotations && !isRefetching;
+  const ErrorState = () => (
+    <View style={styles.loadingWrap}>
+      <View
+        style={{
+          backgroundColor: ACCENT.redSoft,
+          borderRadius: RADIUS.lg,
+          padding: SPACING.lg,
+          alignItems: "center",
+          gap: SPACING.sm,
+          marginHorizontal: SPACING.lg,
+          width: "100%",
+        }}
+      >
+        <Text style={{ color: ACCENT.red, fontWeight: "800", fontSize: 14 }}>
+          Couldn't load rotations
+        </Text>
+        <Text
+          style={{
+            color: CLAY.ink,
+            textAlign: "center",
+            fontSize: 12,
+            paddingHorizontal: SPACING.md,
+          }}
+        >
+          {error instanceof Error ? error.message : String(error)}
+        </Text>
+        <TouchableOpacity
+          onPress={() => refetch()}
+          activeOpacity={0.9}
+          style={{ marginTop: SPACING.sm }}
+        >
+          <Clay
+            color={theme.primary}
+            radius={RADIUS.md}
+            depth={1}
+            bodyStyle={{
+              paddingHorizontal: SPACING.lg,
+              paddingVertical: SPACING.sm,
+            }}
+          >
+            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>
+              Retry
+            </Text>
+          </Clay>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  /* ✅ FIX: only spin when we actually have an id to fetch with */
+  const isLoading =
+    !!resolvedGroupMemberId && (queryLoading || (!rotations && !isError));
 
   return (
     <SafeAreaView style={styles.root} edges={["top"]}>
@@ -461,7 +502,6 @@ export default function MyRotationsScreen() {
           />
         }
       >
-        {/* ── Floating back row ─────────────────────────── */}
         <View style={styles.backRow}>
           <TouchableOpacity
             onPress={handleBack}
@@ -475,7 +515,6 @@ export default function MyRotationsScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* ── Header block with floating bell ───────────── */}
         <View style={styles.header}>
           <View style={{ flex: 1, gap: 4 }}>
             <Text style={styles.eyebrow}>MERRY-GO-ROUND</Text>
@@ -487,7 +526,6 @@ export default function MyRotationsScreen() {
               </Text>
             ) : null}
           </View>
-
           <TouchableOpacity
             onPress={handleNotifications}
             activeOpacity={0.9}
@@ -501,7 +539,6 @@ export default function MyRotationsScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* ── Admin create action ───────────────────────── */}
         {isAdmin ? (
           <TouchableOpacity
             onPress={handleCreate}
@@ -524,7 +561,6 @@ export default function MyRotationsScreen() {
           </TouchableOpacity>
         ) : null}
 
-        {/* ── Search ────────────────────────────────────── */}
         <View style={styles.searchWrap}>
           <Search size={16} color={CLAY.inkSoft} strokeWidth={2.4} />
           <TextInput
@@ -542,7 +578,6 @@ export default function MyRotationsScreen() {
           ) : null}
         </View>
 
-        {/* ── Filter chips ──────────────────────────────── */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -552,14 +587,15 @@ export default function MyRotationsScreen() {
           <FilterChip label="Active" value="active" count={counts.active} />
           <FilterChip label="Dormant" value="dormant" count={counts.dormant} />
           <FilterChip
-            label="Complete"
-            value="complete"
-            count={counts.complete}
+            label="Completed"
+            value="completed"
+            count={counts.completed}
           />
         </ScrollView>
 
-        {/* ── Sections ──────────────────────────────────── */}
-        {isLoading ? (
+        {isError ? (
+          <ErrorState />
+        ) : isLoading ? (
           <View style={styles.loadingWrap}>
             <ActivityIndicator color={theme.primary} />
           </View>
@@ -602,20 +638,13 @@ export default function MyRotationsScreen() {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Styles                                                            */
-/* ------------------------------------------------------------------ */
+/* ─── Styles ─────────────────────────────────────────────────────── */
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: CLAY.canvas },
   scroll: { flex: 1 },
   scrollContent: { paddingBottom: SPACING.xxl },
-
-  /* Floating back row */
-  backRow: {
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.lg,
-  },
+  backRow: { paddingHorizontal: SPACING.xl, paddingTop: SPACING.lg },
   backBtn: {
     width: 44,
     height: 44,
@@ -623,8 +652,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
-  /* Header block with floating bell */
   header: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -659,12 +686,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-
-  /* Admin create action */
-  createWrap: {
-    paddingHorizontal: SPACING.xl,
-    marginTop: SPACING.sm,
-  },
+  createWrap: { paddingHorizontal: SPACING.xl, marginTop: SPACING.sm },
   createBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -680,8 +702,6 @@ const styles = StyleSheet.create({
     color: "#fff",
     letterSpacing: 0.1,
   },
-
-  /* Search — recessed well */
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -701,8 +721,6 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: "600",
   },
-
-  /* Filter chips */
   chipsRow: {
     paddingHorizontal: SPACING.xl,
     paddingVertical: SPACING.md,
@@ -717,15 +735,8 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.xl,
   },
   chipSelected: {},
-  chipText: {
-    fontSize: 12.5,
-    fontWeight: "700",
-    color: CLAY.inkSoft,
-  },
-  chipTextSelected: {
-    color: "#fff",
-    fontWeight: "800",
-  },
+  chipText: { fontSize: 12.5, fontWeight: "700", color: CLAY.inkSoft },
+  chipTextSelected: { color: "#fff", fontWeight: "800" },
   chipCount: {
     minWidth: 20,
     paddingHorizontal: 6,
@@ -735,19 +746,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  chipCountSelected: {
-    backgroundColor: "rgba(255,255,255,0.25)",
-  },
-  chipCountText: {
-    fontSize: 10.5,
-    fontWeight: "800",
-    color: CLAY.inkSoft,
-  },
-  chipCountTextSelected: {
-    color: "#fff",
-  },
-
-  /* Sections */
+  chipCountSelected: { backgroundColor: "rgba(255,255,255,0.25)" },
+  chipCountText: { fontSize: 10.5, fontWeight: "800", color: CLAY.inkSoft },
+  chipCountTextSelected: { color: "#fff" },
   section: { marginTop: SPACING.lg, paddingHorizontal: SPACING.xl },
   sectionHeader: {
     flexDirection: "row",
@@ -773,13 +774,7 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: CLAY.inkFaint,
   },
-
-  /* Rotation card */
-  card: {
-    padding: SPACING.lg,
-    borderRadius: RADIUS.lg,
-    gap: SPACING.sm,
-  },
+  card: { padding: SPACING.lg, borderRadius: RADIUS.lg, gap: SPACING.sm },
   cardTopRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -808,11 +803,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: "uppercase",
   },
-  cardTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: SPACING.sm,
-  },
+  cardTitleRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
   cardTitle: {
     flex: 1,
     fontSize: 15.5,
@@ -827,10 +818,7 @@ const styles = StyleSheet.create({
     overflow: "hidden",
     marginTop: SPACING.xs,
   },
-  progressFill: {
-    height: "100%",
-    borderRadius: 3,
-  },
+  progressFill: { height: "100%", borderRadius: 3 },
   cardFooterRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -849,13 +837,8 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
-
-  /* Loading / empty */
   loadingWrap: { paddingVertical: 60, alignItems: "center" },
-  emptyWrap: {
-    marginTop: SPACING.xxl,
-    paddingHorizontal: SPACING.xl,
-  },
+  emptyWrap: { marginTop: SPACING.xxl, paddingHorizontal: SPACING.xl },
   emptyCard: {
     padding: SPACING.xxl,
     borderRadius: RADIUS.xl,
@@ -893,9 +876,5 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md,
     borderRadius: RADIUS.md,
   },
-  emptyCtaText: {
-    fontSize: 13,
-    fontWeight: "800",
-    color: "#fff",
-  },
+  emptyCtaText: { fontSize: 13, fontWeight: "800", color: "#fff" },
 });

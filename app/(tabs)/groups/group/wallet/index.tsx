@@ -3,9 +3,9 @@ import RecentActivity from "@/components/myWallet/home/recentActivity";
 import GroupFinanceSection from "@/components/myGroups/groupFinanceSection";
 import { useUserWallet } from "@/hooks/useUserWallet";
 import { useWalletAccounts } from "@/hooks/useWalletAccounts";
-import { useLocalSearchParams } from "expo-router";
-import { AlertCircle, RotateCcw } from "lucide-react-native";
-import { useCallback } from "react";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { AlertCircle, ChevronLeft, RotateCcw } from "lucide-react-native";
+import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
 import {
   RefreshControl,
@@ -15,43 +15,41 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import {
-  SafeAreaView,
-  useSafeAreaInsets,
-} from "react-native-safe-area-context";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
 import { toast } from "sonner-native";
 
+import { useTabBarBottomInset } from "@/lib/layout/tabBar";
+
 /* ------------------------------------------------------------------ */
-/*  Design tokens — balanced claymorphism                             */
+/*  Design tokens — matched to groups tab                             */
 /* ------------------------------------------------------------------ */
 
+const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
+const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
+
 const CLAY = {
-  canvas: "#D9E0EC",
-  surface: "#F0F4FA",
-  surfaceRaised: "#F7FAFE",
-  sunken: "#C8D1DF",
-  highlight: "#FFFFFF",
-  shade: "rgba(71, 85, 105, 0.42)",
-  shadeSoft: "rgba(71, 85, 105, 0.26)",
-  ink: "#1A2438",
-  inkSoft: "#4A566B",
-  inkFaint: "#8A94A8",
-  hairline: "rgba(71, 85, 105, 0.14)",
+  canvas: "#F5F7FA",
+  surface: "#FFFFFF",
+  sunken: "#EDF1F7",
+  ink: "#1E293B",
+  inkSoft: "#64748B",
+  inkFaint: "#94A3B8",
+  hairline: "rgba(100, 116, 139, 0.14)",
 } as const;
 
 const ACCENT = {
-  green: "#2F7A4E",
-  greenSoft: "#CFE6D8",
-  red: "#A64A4A",
-  redSoft: "#EDCECE",
-  navy: "#2F4F8A",
-  navySoft: "#CBD7EE",
+  green: "#3E9B62",
+  greenSoft: "#DBEFE1",
+  red: "#CF6B6B",
+  redSoft: "#FAE3E3",
+  navy: "#4B6FA6",
+  navySoft: "#E1E9F5",
 } as const;
 
-const SPACING = { xs: 4, sm: 8, md: 12, lg: 16, xl: 20, xxl: 28 } as const;
-
 /* ------------------------------------------------------------------ */
-/*  Section header (module-scope)                                     */
+/*  Section header                                                    */
 /* ------------------------------------------------------------------ */
 
 function SectionHeader({
@@ -63,10 +61,7 @@ function SectionHeader({
 }) {
   return (
     <View style={styles.sectionHeader}>
-      <View style={styles.sectionTitleRow}>
-        <View style={styles.sectionMarker} />
-        <Text style={styles.sectionTitle}>{title}</Text>
-      </View>
+      <Text style={styles.sectionTitle}>{title}</Text>
       {trailing}
     </View>
   );
@@ -78,7 +73,8 @@ function SectionHeader({
 
 export default function GroupWalletScreen() {
   const params = useLocalSearchParams<{ group_id: string }>();
-  const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const tabBarInset = useTabBarBottomInset();
 
   const {
     data: wallet,
@@ -94,119 +90,149 @@ export default function GroupWalletScreen() {
     refetch: accountsRefetch,
   } = useWalletAccounts(wallet?.wallet_id);
 
-  const isRefreshing = walletLoading || accountsLoading;
+  const [refreshing, setRefreshing] = useState(false);
 
   const handleRefresh = useCallback(async () => {
-    await Promise.all([walletRefetch(), accountsRefetch()]);
-    toast("Wallet up to date", {
-      position: "top-center",
-      icon: <RotateCcw size={20} color={ACCENT.green} />,
-    });
+    setRefreshing(true);
+    try {
+      await Promise.all([walletRefetch(), accountsRefetch()]);
+      toast("Wallet up to date", {
+        position: "top-center",
+        icon: <RotateCcw size={20} color={ACCENT.green} />,
+      });
+    } finally {
+      setRefreshing(false);
+    }
   }, [walletRefetch, accountsRefetch]);
 
-  // TODO: wire to a dedicated activity route once it exists.
-  const handleSeeAllActivity = useCallback(() => {
-    // no-op until /wallet/activity is added to the router
-  }, []);
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/groups");
+  }, [router]);
 
-  const accountBalances = accounts?.map((acc) => acc.available_balance) ?? [];
-  const accountHoldBalances = accounts?.map((acc) => acc.hold_balance) ?? [];
-  const accountCurrentBalances =
-    accounts?.map((acc) => acc.current_balance) ?? [];
+  // "See all" refreshes and confirms data is current — full activity page is not yet built
+  const handleSeeAllActivity = useCallback(() => {
+    handleRefresh();
+  }, [handleRefresh]);
+
+  const accountBalances = accounts?.map((a) => a.available_balance) ?? [];
+  const accountHoldBalances = accounts?.map((a) => a.hold_balance) ?? [];
+  const accountCurrentBalances = accounts?.map((a) => a.current_balance) ?? [];
 
   return (
-    <SafeAreaView style={styles.root} edges={["top"]}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={[
-          styles.scrollContent,
-          { paddingBottom: SPACING.xxl + insets.bottom },
-        ]}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={isRefreshing}
-            onRefresh={handleRefresh}
-            tintColor={ACCENT.navy}
-            colors={[ACCENT.navy]}
-          />
-        }
-      >
-        {/* Intro — replaces the removed custom header */}
-        <View style={styles.introBlock}>
-          <Text style={styles.eyebrow}>GROUP WALLET</Text>
-          <Text style={styles.heading} numberOfLines={1}>
-            {wallet?.wallet_name ?? "Group Wallet"}
-          </Text>
-          <Text style={styles.sub}>
-            Balances, accounts and recent activity for this group's shared
-            wallet.
-          </Text>
-        </View>
-
-        {/* Wallet error surface */}
-        {walletError ? (
-          <View style={styles.errorWrap}>
-            <View style={styles.errorCard}>
-              <AlertCircle size={22} color={ACCENT.red} strokeWidth={2.4} />
-              <Text style={styles.errorText}>
-                {typeof walletError === "string"
-                  ? walletError
-                  : "Couldn't load the wallet. Pull down to retry."}
-              </Text>
-            </View>
+    <View style={styles.root}>
+      <StatusBar style="dark" translucent backgroundColor="transparent" />
+      <LinearGradient
+        colors={["#E8F5E9", "#F5F7FA"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.6, y: 0.5 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={{ paddingBottom: tabBarInset + 110 }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing || walletLoading || accountsLoading}
+              onRefresh={handleRefresh}
+              tintColor={ACCENT.green}
+              colors={[ACCENT.green]}
+            />
+          }
+        >
+          {/* Back row */}
+          <View style={styles.headerRow}>
+            <TouchableOpacity
+              onPress={handleBack}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+              hitSlop={8}
+            >
+              <View style={styles.backBtn}>
+                <ChevronLeft size={22} color={CLAY.ink} strokeWidth={2.6} />
+              </View>
+            </TouchableOpacity>
           </View>
-        ) : null}
 
-        {/* Balance hero */}
-        <View style={styles.heroWrap}>
-          <GroupFinanceSection
-            balances={accountBalances}
+          {/* Intro — large, matches group index header */}
+          <View style={styles.intro}>
+            <Text style={styles.eyebrow}>GROUP WALLET</Text>
+            <Text style={styles.title} numberOfLines={2}>
+              {wallet?.wallet_name ?? "Group Wallet"}
+            </Text>
+            <Text style={styles.sub}>
+              Balances, accounts and recent activity for this group's shared
+              wallet.
+            </Text>
+          </View>
+
+          {/* Error */}
+          {walletError ? (
+            <View style={styles.errorWrap}>
+              <View style={styles.errorCard}>
+                <AlertCircle size={22} color={ACCENT.red} strokeWidth={2.4} />
+                <Text style={styles.errorText}>
+                  {typeof walletError === "string"
+                    ? walletError
+                    : "Couldn't load the wallet. Pull down to retry."}
+                </Text>
+              </View>
+            </View>
+          ) : null}
+
+          {/* Balance hero */}
+          <View style={styles.heroWrap}>
+            <GroupFinanceSection
+              balances={accountBalances}
+              currency_symbol={accounts?.[0]?.currency_symbol ?? "ksh"}
+              currency_code={accounts?.[0]?.currency_code ?? "KES"}
+              walletColor={accounts?.[0]?.color_tag ?? "#406825"}
+              onRefresh={handleRefresh}
+              wallet_name={wallet?.wallet_name ?? "Group Wallet"}
+              group_id={params.group_id}
+            />
+          </View>
+
+          {/* Accounts */}
+          <SectionHeader title="Accounts" />
+          <AccountsSection
+            accounts={accounts ?? []}
+            isLoading={accountsLoading}
+            error={accountsError}
+          />
+
+          {/* Recent activity */}
+          <SectionHeader
+            title="Recent activity"
+            trailing={
+              <TouchableOpacity
+                hitSlop={8}
+                onPress={handleSeeAllActivity}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Refresh activity"
+              >
+                <Text style={styles.link}>See all</Text>
+              </TouchableOpacity>
+            }
+          />
+          <RecentActivity
+            entity_id={params.group_id}
+            available_balances={accountBalances}
+            hold_balances={accountHoldBalances}
+            current_balances={accountCurrentBalances}
+            wallet_number={wallet?.wallet_number ?? "Group Wallet"}
+            wallet_name={wallet?.wallet_name ?? "Group Wallet"}
             currency_symbol={accounts?.[0]?.currency_symbol ?? "ksh"}
             currency_code={accounts?.[0]?.currency_code ?? "KES"}
-            walletColor={accounts?.[0]?.color_tag ?? "#406825"}
-            onRefresh={handleRefresh}
-            wallet_name={wallet?.wallet_name ?? "Group Wallet"}
-            group_id={params.group_id}
+            currency_name={accounts?.[0]?.currency_name ?? "Kenyan Shilling"}
           />
-        </View>
-
-        {/* Accounts */}
-        <SectionHeader title="Accounts" />
-        <AccountsSection
-          accounts={accounts ?? []}
-          isLoading={accountsLoading}
-          error={accountsError}
-        />
-
-        {/* Recent activity */}
-        <SectionHeader
-          title="Recent activity"
-          trailing={
-            <TouchableOpacity
-              hitSlop={8}
-              onPress={handleSeeAllActivity}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="See all activity"
-            >
-              <Text style={styles.link}>See all</Text>
-            </TouchableOpacity>
-          }
-        />
-        <RecentActivity
-          entity_id={params.group_id}
-          available_balances={accountBalances}
-          hold_balances={accountHoldBalances}
-          current_balances={accountCurrentBalances}
-          wallet_number={wallet?.wallet_number ?? "Group Wallet"}
-          wallet_name={wallet?.wallet_name ?? "Group Wallet"}
-          currency_symbol={accounts?.[0]?.currency_symbol ?? "ksh"}
-          currency_code={accounts?.[0]?.currency_code ?? "KES"}
-          currency_name={accounts?.[0]?.currency_name ?? "Kenyan Shilling"}
-        />
-      </ScrollView>
-    </SafeAreaView>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -216,27 +242,45 @@ export default function GroupWalletScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: CLAY.canvas },
+  safe: { flex: 1 },
   scroll: { flex: 1 },
-  scrollContent: { paddingBottom: SPACING.xxl },
 
-  /* Intro */
-  introBlock: {
+  /* Back row */
+  headerRow: {
+    paddingHorizontal: SPACING.lg,
+    paddingTop: SPACING.sm,
+    paddingBottom: SPACING.xs,
+  },
+  backBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
+  },
+
+  /* Intro — enlarged to match group index */
+  intro: {
     paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.xl + 8,
+    paddingTop: SPACING.md,
     gap: 4,
   },
   eyebrow: {
     fontSize: 11,
     fontWeight: "800",
     color: CLAY.inkFaint,
-    letterSpacing: 1.3,
+    letterSpacing: 1.5,
   },
-  heading: {
-    fontSize: 26,
-    fontWeight: "800",
+  title: {
+    fontSize: 32,
+    fontWeight: "900",
     color: CLAY.ink,
-    letterSpacing: -0.8,
-    marginTop: 4,
+    letterSpacing: -1,
+    lineHeight: 38,
+    marginTop: 6,
   },
   sub: {
     fontSize: 13,
@@ -248,10 +292,7 @@ const styles = StyleSheet.create({
   },
 
   /* Error */
-  errorWrap: {
-    paddingHorizontal: SPACING.xl,
-    marginTop: SPACING.lg,
-  },
+  errorWrap: { paddingHorizontal: SPACING.xl, marginTop: SPACING.lg },
   errorCard: {
     flexDirection: "row",
     alignItems: "center",
@@ -260,7 +301,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     backgroundColor: ACCENT.redSoft,
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(166, 74, 74, 0.30)",
+    borderColor: "rgba(207, 107, 107, 0.30)",
   },
   errorText: {
     flex: 1,
@@ -271,10 +312,7 @@ const styles = StyleSheet.create({
   },
 
   /* Hero */
-  heroWrap: {
-    marginHorizontal: SPACING.xl,
-    marginTop: SPACING.lg,
-  },
+  heroWrap: { marginHorizontal: SPACING.xl, marginTop: SPACING.lg },
 
   /* Section header */
   sectionHeader: {
@@ -285,27 +323,11 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xxl,
     marginBottom: SPACING.md,
   },
-  sectionTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  sectionMarker: {
-    width: 4,
-    height: 16,
-    borderRadius: 2,
-    backgroundColor: CLAY.ink,
-  },
   sectionTitle: {
     fontSize: 16,
     fontWeight: "800",
     color: CLAY.ink,
     letterSpacing: -0.3,
   },
-  link: {
-    fontSize: 12,
-    fontWeight: "800",
-    color: ACCENT.navy,
-    letterSpacing: -0.1,
-  },
+  link: { fontSize: 12, fontWeight: "800", color: ACCENT.navy },
 });

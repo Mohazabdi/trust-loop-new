@@ -1,4 +1,3 @@
-
 // types/rotationReports.ts
 export interface MemberReport {
   member_info: {
@@ -15,7 +14,6 @@ export interface MemberReport {
   contributions: Array<{
     transaction_id: string;
     trans_amount: number;
-    trans_type: string;
     transaction_date: string;
   }>;
   collections: Array<{
@@ -62,16 +60,13 @@ export interface PlanReport {
     total_collected: number;
     total_disbursed: number;
     net_balance: number;
-}>;
-overall_totals: {
-      
+  }>;
+  overall_totals: {
     total_contributed_all: number;
     total_collected_all: number;
     total_disbursed_all: number;
-    
   };
 }
-
 
 export function generateMemberReportHTML(report: MemberReport): string {
   const mi = report.member_info;
@@ -80,12 +75,16 @@ export function generateMemberReportHTML(report: MemberReport): string {
   const formatDate = (dateStr: string) =>
     new Date(dateStr).toLocaleDateString("en-US", { dateStyle: "medium" });
 
-  // Helper to build an HTML table from an array of objects
   const buildTable = (rows: any[], columns: string[]) => `
     <table style="width:100%; border-collapse: collapse; margin: 8px 0;">
       <thead>
         <tr style="background: #f1f5f9;">
-          ${columns.map((col) => `<th style="padding: 6px 8px; text-align: left; font-size: 12px; border-bottom: 1px solid #cbd5e1;">${col}</th>`).join("")}
+          ${columns
+            .map(
+              (col) =>
+                `<th style="padding: 6px 8px; text-align: left; font-size: 12px; border-bottom: 1px solid #cbd5e1;">${col}</th>`
+            )
+            .join("")}
         </tr>
       </thead>
       <tbody>
@@ -93,7 +92,14 @@ export function generateMemberReportHTML(report: MemberReport): string {
           .map(
             (row) => `
           <tr style="border-bottom: 1px solid #e2e8f0;">
-            ${columns.map((col) => `<td style="padding: 6px 8px; font-size: 13px;">${row[col] ?? ""}</td>`).join("")}
+            ${columns
+              .map(
+                (col) =>
+                  `<td style="padding: 6px 8px; font-size: 13px;">${
+                    row[col] ?? ""
+                  }</td>`
+              )
+              .join("")}
           </tr>`
           )
           .join("")}
@@ -127,19 +133,41 @@ export function generateMemberReportHTML(report: MemberReport): string {
         </div>
 
         <div class="section-title">Plan Details</div>
-        <div class="kv"><span class="label">Member Name:</span><span class="value">${mi.member_name}</span></div>
-        <div class="kv"><span class="label">Rotation Name:</span><span class="value">${mi.rotation_name}</span></div>
-        <div class="kv"><span class="label">Description:</span><span class="value">${mi.rotation_description || "—"}</span></div>
-        <div class="kv"><span class="label">Amount per Cycle:</span><span class="value">${mi.amount_collectable.toLocaleString()} ${mi.currency_code}</span></div>
-        <div class="kv"><span class="label">Start Date:</span><span class="value">${formatDate(mi.start_date)}</span></div>
-        <div class="kv"><span class="label">End Date:</span><span class="value">${mi.end_date ? formatDate(mi.end_date) : "N/A"}</span></div>
-        <div class="kv"><span class="label">Status:</span><span class="value">${mi.rotation_status}</span></div>
+        <div class="kv"><span class="label">Member Name:</span><span class="value">${
+          mi.member_name
+        }</span></div>
+        <div class="kv"><span class="label">Rotation Name:</span><span class="value">${
+          mi.rotation_name
+        }</span></div>
+        <div class="kv"><span class="label">Description:</span><span class="value">${
+          mi.rotation_description || "—"
+        }</span></div>
+        <div class="kv"><span class="label">Amount per Cycle:</span><span class="value">${mi.amount_collectable.toLocaleString()} ${
+    mi.currency_code
+  }</span></div>
+        <div class="kv"><span class="label">Start Date:</span><span class="value">${formatDate(
+          mi.start_date
+        )}</span></div>
+        <div class="kv"><span class="label">End Date:</span><span class="value">${
+          mi.end_date ? formatDate(mi.end_date) : "N/A"
+        }</span></div>
+        <div class="kv"><span class="label">Status:</span><span class="value">${
+          mi.rotation_status
+        }</span></div>
 
         <div class="section-title">Financial Summary</div>
-        <div class="kv"><span class="label">Total Contributed:</span><span class="value">${tot.total_contributed.toLocaleString()} ${mi.currency_code}</span></div>
-        <div class="kv"><span class="label">Total Collected:</span><span class="value">${tot.total_collected.toLocaleString()} ${mi.currency_code}</span></div>
-        <div class="kv"><span class="label">Total Disbursed (to you):</span><span class="value">${tot.total_disbursed.toLocaleString()} ${mi.currency_code}</span></div>
-        <div class="kv"><span class="label">Net Reserve Balance:</span><span class="value">${(tot.total_contributed - tot.total_collected).toLocaleString()} ${mi.currency_code}</span></div>
+        <div class="kv"><span class="label">Total Contributed:</span><span class="value">${tot.total_contributed.toLocaleString()} ${
+    mi.currency_code
+  }</span></div>
+        <div class="kv"><span class="label">Total Collected:</span><span class="value">${tot.total_collected.toLocaleString()} ${
+    mi.currency_code
+  }</span></div>
+        <div class="kv"><span class="label">Total Disbursed (to you):</span><span class="value">${tot.total_disbursed.toLocaleString()} ${
+    mi.currency_code
+  }</span></div>
+        <div class="kv"><span class="label">Net Reserve Balance:</span><span class="value">${(
+          tot.total_contributed - tot.total_collected
+        ).toLocaleString()} ${mi.currency_code}</span></div>
 
         <div class="section-title">Contribution History</div>
         ${
@@ -148,9 +176,8 @@ export function generateMemberReportHTML(report: MemberReport): string {
                 report.contributions.map((c) => ({
                   Date: formatDate(c.transaction_date),
                   Amount: `+${c.trans_amount.toLocaleString()}`,
-                  Type: c.trans_type,
                 })),
-                ["Date", "Amount", "Type"]
+                ["Date", "Amount"]
               )
             : "<p style='font-size:13px; color:#64748b;'>No contributions recorded.</p>"
         }
@@ -191,9 +218,9 @@ export function generateMemberReportHTML(report: MemberReport): string {
             ? buildTable(
                 report.cycles.map((cy) => ({
                   "Cycle Index": cy.rotation_schedule_index,
-                  "Date": formatDate(cy.date_scheduled),
-                  "Collected": cy.collected.toLocaleString(),
-                  "Disbursed": cy.disbursed.toLocaleString(),
+                  Date: formatDate(cy.date_scheduled),
+                  Collected: cy.collected.toLocaleString(),
+                  Disbursed: cy.disbursed.toLocaleString(),
                 })),
                 ["Cycle Index", "Date", "Collected", "Disbursed"]
               )
@@ -220,7 +247,12 @@ export function generatePlanReportHTML(report: PlanReport): string {
     <table style="width:100%; border-collapse: collapse; margin: 8px 0;">
       <thead>
         <tr style="background: #f1f5f9;">
-          ${columns.map((col) => `<th style="padding: 6px 8px; text-align: left; font-size: 12px; border-bottom: 1px solid #cbd5e1;">${col}</th>`).join("")}
+          ${columns
+            .map(
+              (col) =>
+                `<th style="padding: 6px 8px; text-align: left; font-size: 12px; border-bottom: 1px solid #cbd5e1;">${col}</th>`
+            )
+            .join("")}
         </tr>
       </thead>
       <tbody>
@@ -228,7 +260,14 @@ export function generatePlanReportHTML(report: PlanReport): string {
           .map(
             (row) => `
           <tr style="border-bottom: 1px solid #e2e8f0;">
-            ${columns.map((col) => `<td style="padding: 6px 8px; font-size: 13px;">${row[col] ?? ""}</td>`).join("")}
+            ${columns
+              .map(
+                (col) =>
+                  `<td style="padding: 6px 8px; font-size: 13px;">${
+                    row[col] ?? ""
+                  }</td>`
+              )
+              .join("")}
           </tr>`
           )
           .join("")}
@@ -262,31 +301,57 @@ export function generatePlanReportHTML(report: PlanReport): string {
         </div>
 
         <div class="section-title">Plan Overview</div>
-        <div class="kv"><span class="label">Rotation Name:</span><span class="value">${pi.rotation_name}</span></div>
-        <div class="kv"><span class="label">Description:</span><span class="value">${pi.rotation_description || "—"}</span></div>
-        <div class="kv"><span class="label">Amount per Cycle:</span><span class="value">${pi.amount_collectable.toLocaleString()} ${pi.currency_code}</span></div>
-        <div class="kv"><span class="label">Start Date:</span><span class="value">${formatDate(pi.start_date)}</span></div>
-        <div class="kv"><span class="label">End Date:</span><span class="value">${pi.end_date ? formatDate(pi.end_date) : "N/A"}</span></div>
-        <div class="kv"><span class="label">Status:</span><span class="value">${pi.rotation_status}</span></div>
-        <div class="kv"><span class="label">Total Members:</span><span class="value">${pi.total_members}</span></div>
+        <div class="kv"><span class="label">Rotation Name:</span><span class="value">${
+          pi.rotation_name
+        }</span></div>
+        <div class="kv"><span class="label">Description:</span><span class="value">${
+          pi.rotation_description || "—"
+        }</span></div>
+        <div class="kv"><span class="label">Amount per Cycle:</span><span class="value">${pi.amount_collectable.toLocaleString()} ${
+    pi.currency_code
+  }</span></div>
+        <div class="kv"><span class="label">Start Date:</span><span class="value">${formatDate(
+          pi.start_date
+        )}</span></div>
+        <div class="kv"><span class="label">End Date:</span><span class="value">${
+          pi.end_date ? formatDate(pi.end_date) : "N/A"
+        }</span></div>
+        <div class="kv"><span class="label">Status:</span><span class="value">${
+          pi.rotation_status
+        }</span></div>
+        <div class="kv"><span class="label">Total Members:</span><span class="value">${
+          pi.total_members
+        }</span></div>
 
         <div class="section-title">Overall Financial Summary</div>
-        <div class="kv"><span class="label">Total Contributed (all):</span><span class="value">${ot.total_contributed_all.toLocaleString()} ${pi.currency_code}</span></div>
-        <div class="kv"><span class="label">Total Collected (all):</span><span class="value">${ot.total_collected_all.toLocaleString()} ${pi.currency_code}</span></div>
-        <div class="kv"><span class="label">Total Disbursed (all):</span><span class="value">${ot.total_disbursed_all.toLocaleString()} ${pi.currency_code}</span></div>
+        <div class="kv"><span class="label">Total Contributed (all):</span><span class="value">${ot.total_contributed_all.toLocaleString()} ${
+    pi.currency_code
+  }</span></div>
+        <div class="kv"><span class="label">Total Collected (all):</span><span class="value">${ot.total_collected_all.toLocaleString()} ${
+    pi.currency_code
+  }</span></div>
+        <div class="kv"><span class="label">Total Disbursed (all):</span><span class="value">${ot.total_disbursed_all.toLocaleString()} ${
+    pi.currency_code
+  }</span></div>
 
         <div class="section-title">Member Balances</div>
         ${
           report.members.length > 0
             ? buildTable(
                 report.members.map((m) => ({
-                  "Member": m.member_name,
-                  "Contributed": m.total_contributed.toLocaleString(),
-                  "Collected": m.total_collected.toLocaleString(),
-                  "Disbursed": m.total_disbursed.toLocaleString(),
+                  Member: m.member_name,
+                  Contributed: m.total_contributed.toLocaleString(),
+                  Collected: m.total_collected.toLocaleString(),
+                  Disbursed: m.total_disbursed.toLocaleString(),
                   "Net Balance": m.net_balance.toLocaleString(),
                 })),
-                ["Member", "Contributed", "Collected", "Disbursed", "Net Balance"]
+                [
+                  "Member",
+                  "Contributed",
+                  "Collected",
+                  "Disbursed",
+                  "Net Balance",
+                ]
               )
             : "<p style='font-size:13px; color:#64748b;'>No members.</p>"
         }

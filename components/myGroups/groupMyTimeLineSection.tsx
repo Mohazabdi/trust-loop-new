@@ -1,27 +1,25 @@
 import { useGlobalStorage } from "@/store/useGlobalStorage";
+import { useGroupStorage } from "@/store/useGroupStorage";
 import { GroupMyTimeLineSectionStyles } from "@/styles/group_style/group_my_timeline_section.styles";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
-    Calendar,
-    PlusCircle,
-    SquareArrowOutUpRight,
-    User2,
+  Calendar,
+  PlusCircle,
+  SquareArrowOutUpRight,
+  User2,
 } from "lucide-react-native";
 import { useMemo } from "react";
 import { Dimensions, Text, TouchableOpacity, View } from "react-native";
+
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
 
 export default function GroupMyTimelineSection() {
   const { theme } = useGlobalStorage();
+  const { groupMemberId } = useGroupStorage();
+  const { group_id } = useLocalSearchParams<{ group_id?: string }>();
   const styles = useMemo(() => GroupMyTimeLineSectionStyles(theme), [theme]);
 
   return (
-    // <ScrollView
-    //   style={{
-    //     maxHeight: SCREEN_HEIGHT * 0.3,
-    //   }}
-    //   nestedScrollEnabled={true}
-    // >
     <View style={styles.userTimeLineContainer}>
       <View style={styles.userTimeLine}>
         <View style={styles.timeLineHeader}>
@@ -30,36 +28,19 @@ export default function GroupMyTimelineSection() {
           </View>
           <View style={styles.timeLineQueueOptionContainer}>
             <Text style={styles.timelineFooterDueDateText}>Interval 2/13</Text>
-            {/* <TouchableOpacity style={styles.timeLineQueueSnooze}>
-              <ClockArrowDown size={14} />
-              <Text style={styles.timeLineSnoozeText}>upcoming</Text>
-            </TouchableOpacity> */}
           </View>
         </View>
         <Text style={styles.timelinePlanName}>Rotation one</Text>
-        {/* <View style={styles.timelinePlanDescriptionContainer}>
-          <Dot size={15} color={theme.textSecondary} />
-          <Text style={styles.timelinePlanDescription}>
-            Slowly contribute towards the rotation ones' rotation plan upcoming
-            on 12-mar-2026
-          </Text>
-        </View> */}
         <View style={styles.timelineFooterDateContents}>
           <View
             style={{
               flexDirection: "row",
               gap: 5,
               alignItems: "center",
-              // justifyContent: "flex",
             }}
           >
             <Calendar size={24} color={theme.text} />
-            <Text
-              style={{
-                fontWeight: "bold",
-                fontSize: 13,
-              }}
-            >
+            <Text style={{ fontWeight: "bold", fontSize: 13 }}>
               13-mar-2026
             </Text>
           </View>
@@ -71,12 +52,7 @@ export default function GroupMyTimelineSection() {
             }}
           >
             <User2 size={24} color={theme.text} />
-            <Text
-              style={{
-                fontWeight: "bold",
-                fontSize: 13,
-              }}
-            >
+            <Text style={{ fontWeight: "bold", fontSize: 13 }}>
               Alvin Indiazi
             </Text>
           </View>
@@ -120,13 +96,20 @@ export default function GroupMyTimelineSection() {
             styles.timelineFooterActionContents,
             { backgroundColor: "#212520" },
           ]}
-          onPress={() => router.push(`/(tabs)/groups/group/plans/rotation/myRotations`)}
+          onPress={() =>
+            router.push({
+              pathname: "/(tabs)/groups/group/plans/rotation/myRotations",
+              params: {
+                ...(groupMemberId ? { group_member_id: groupMemberId } : {}),
+                ...(group_id ? { group_id } : {}),
+              },
+            })
+          }
         >
           <Text style={styles.timelineFooterActionText}>view plan</Text>
           <SquareArrowOutUpRight size={20} color={theme.surface} />
         </TouchableOpacity>
       </View>
     </View>
-    // </ScrollView>
   );
 }
