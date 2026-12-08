@@ -1,6 +1,4 @@
 import { useCallback, useMemo, useState } from "react";
-import type { ReactNode } from "react";
-import type { StyleProp, ViewStyle } from "react-native";
 import {
   ActivityIndicator,
   RefreshControl,
@@ -13,6 +11,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { LinearGradient } from "expo-linear-gradient";
+import { StatusBar } from "expo-status-bar";
 import {
   BellIcon,
   ChevronLeft,
@@ -29,36 +29,33 @@ import { useGroupMemberDetail } from "@/hooks/custom/useGroupMemberDetail";
 import { useMemberData } from "@/hooks/useMemberData";
 import { useGlobalStorage } from "@/store/useGlobalStorage";
 import { useGroupStorage } from "@/store/useGroupStorage";
+import { useTabBarBottomInset } from "@/lib/layout/tabBar";
 
-/* ─── Tokens ─────────────────────────────────────────────────────── */
+/* ─── Tokens — matched to groups tab ────────────────────────────── */
 
 const CLAY = {
-  canvas: "#E8EDF5",
-  surface: "#F3F6FB",
-  surfaceRaised: "#F7FAFE",
-  sunken: "#DFE6F0",
-  highlight: "#FFFFFF",
-  shade: "rgba(148, 163, 184, 0.55)",
-  shadeSoft: "rgba(148, 163, 184, 0.32)",
+  canvas: "#F5F7FA",
+  surface: "#FFFFFF",
+  sunken: "#EDF1F7",
   ink: "#1E293B",
   inkSoft: "#64748B",
   inkFaint: "#94A3B8",
-  hairline: "rgba(100, 116, 139, 0.12)",
+  skeleton: "#E2E8F0",
+  hairline: "rgba(100, 116, 139, 0.14)",
 } as const;
 
 const ACCENT = {
   green: "#3E9B62",
   greenSoft: "#DBEFE1",
+  greenDeep: "#256B3F",
   red: "#CF6B6B",
   redSoft: "#FAE3E3",
-  purple: "#7A6AC0",
-  purpleSoft: "#E6E2F7",
   navy: "#4B6FA6",
   navySoft: "#E1E9F5",
   amber: "#C08A3E",
   amberSoft: "#F7EAD8",
-  neutral: "#8A93A3",
-  neutralSoft: "#E4E9F1",
+  neutral: "#64748B",
+  neutralSoft: "#EDF1F7",
 } as const;
 
 const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
@@ -69,7 +66,7 @@ const TYPE = {
   body: 14,
   h3: 16,
   h2: 20,
-  h1: 26,
+  h1: 28,
 } as const;
 
 const STATUS_COLORS = {
@@ -89,68 +86,12 @@ const STATUS_SOFT: Record<keyof typeof STATUS_COLORS, string> = {
 type StatusKey = keyof typeof STATUS_COLORS;
 type FilterKey = "all" | Exclude<StatusKey, "deleted">;
 
-/* ─── Clay primitive ────────────────────────────────────────────── */
-
-function Clay({
-  children,
-  color = CLAY.surface,
-  radius = RADIUS.lg,
-  highlight = CLAY.highlight,
-  shade = CLAY.shade,
-  depth = 1,
-  style,
-  bodyStyle,
-}: {
-  children: ReactNode;
-  color?: string;
-  radius?: number;
-  highlight?: string;
-  shade?: string;
-  depth?: number;
-  style?: StyleProp<ViewStyle>;
-  bodyStyle?: StyleProp<ViewStyle>;
-}) {
-  const offset = 4 + depth * 2;
-  const drop = offset + 2;
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: color,
-          borderRadius: radius,
-          shadowColor: shade,
-          shadowOffset: { width: drop, height: drop },
-          shadowOpacity: 1,
-          shadowRadius: drop * 1.9,
-          elevation: 3 + depth * 3,
-        },
-        style,
-      ]}
-    >
-      <View
-        style={[
-          {
-            backgroundColor: color,
-            borderRadius: radius,
-            shadowColor: highlight,
-            shadowOffset: { width: -offset, height: -offset },
-            shadowOpacity: 1,
-            shadowRadius: offset * 1.5,
-          },
-          bodyStyle,
-        ]}
-      >
-        {children}
-      </View>
-    </View>
-  );
-}
-
 /* ─── Screen ─────────────────────────────────────────────────────── */
 
 export default function MyRotationsScreen() {
   const router = useRouter();
-  const { theme, setIsNotificationOpen } = useGlobalStorage();
+  const tabBarInset = useTabBarBottomInset();
+  const { setIsNotificationOpen } = useGlobalStorage();
   const { groupMemberId: storedGroupMemberId } = useGroupStorage();
   const params = useLocalSearchParams<{
     group_member_id: string;
@@ -186,7 +127,11 @@ export default function MyRotationsScreen() {
 
   const isAdmin = params.member_role === "admin";
 
-  const handleBack = useCallback(() => router.back(), [router]);
+  const handleBack = useCallback(() => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/groups");
+  }, [router]);
+
   const handleNotifications = useCallback(
     () => setIsNotificationOpen(true),
     [setIsNotificationOpen]
@@ -275,7 +220,7 @@ export default function MyRotationsScreen() {
 
   const sectionOrder: StatusKey[] = ["active", "dormant", "completed"];
 
-  /* ─── Render helpers ────────────────────────────────────────── */
+  /* ─── FilterChip — flat pill ──────────────────────────────────── */
 
   const FilterChip = ({
     label,
@@ -288,14 +233,15 @@ export default function MyRotationsScreen() {
   }) => {
     const selected = filter === value;
     return (
-      <TouchableOpacity onPress={() => setFilter(value)} activeOpacity={0.9}>
-        <Clay
-          radius={RADIUS.xl}
-          depth={0}
-          color={selected ? theme.primary : CLAY.surface}
-          highlight={selected ? "rgba(255,255,255,0.34)" : CLAY.highlight}
-          shade={selected ? "rgba(12, 45, 22, 0.32)" : CLAY.shade}
-          bodyStyle={[styles.chip, selected && styles.chipSelected]}
+      <TouchableOpacity onPress={() => setFilter(value)} activeOpacity={0.85}>
+        <View
+          style={[
+            styles.chip,
+            selected && {
+              backgroundColor: ACCENT.green,
+              borderColor: ACCENT.green,
+            },
+          ]}
         >
           <Text style={[styles.chipText, selected && styles.chipTextSelected]}>
             {label}
@@ -314,10 +260,12 @@ export default function MyRotationsScreen() {
               </Text>
             </View>
           ) : null}
-        </Clay>
+        </View>
       </TouchableOpacity>
     );
   };
+
+  /* ─── RotationCard — flat ─────────────────────────────────────── */
 
   const RotationCard = ({ rotation }: { rotation: any }) => {
     const rawStatus = rotation.rotation_status;
@@ -343,9 +291,9 @@ export default function MyRotationsScreen() {
     return (
       <TouchableOpacity
         onPress={() => handleOpenRotation(rotation)}
-        activeOpacity={0.9}
+        activeOpacity={0.85}
       >
-        <Clay bodyStyle={styles.card}>
+        <View style={styles.card}>
           <View style={styles.cardTopRow}>
             <View style={[styles.typeBadge, { backgroundColor: statusSoft }]}>
               <RefreshCcw size={11} color={statusColor} strokeWidth={2.6} />
@@ -388,15 +336,17 @@ export default function MyRotationsScreen() {
               </Text>
             ) : null}
           </View>
-        </Clay>
+        </View>
       </TouchableOpacity>
     );
   };
 
+  /* ─── Empty state — flat ──────────────────────────────────────── */
+
   const EmptyState = () => (
     <View style={styles.emptyWrap}>
-      <Clay bodyStyle={styles.emptyCard}>
-        <View style={[styles.emptyIcon, { backgroundColor: ACCENT.navySoft }]}>
+      <View style={styles.emptyCard}>
+        <View style={styles.emptyIcon}>
           <RefreshCcw size={26} color={ACCENT.navy} strokeWidth={1.8} />
         </View>
         <Text style={styles.emptyTitle}>
@@ -414,227 +364,206 @@ export default function MyRotationsScreen() {
         {isAdmin && !search && filter === "all" ? (
           <TouchableOpacity
             onPress={handleCreate}
-            activeOpacity={0.9}
+            activeOpacity={0.85}
             style={{ marginTop: SPACING.md }}
           >
-            <Clay
-              color={theme.primary}
-              radius={RADIUS.md}
-              depth={1}
-              highlight="rgba(255,255,255,0.34)"
-              shade="rgba(12, 45, 22, 0.42)"
-              bodyStyle={styles.emptyCta}
-            >
+            <View style={styles.emptyCta}>
               <Plus size={16} color="#fff" strokeWidth={2.6} />
               <Text style={styles.emptyCtaText}>Create rotation</Text>
-            </Clay>
+            </View>
           </TouchableOpacity>
         ) : null}
-      </Clay>
+      </View>
     </View>
   );
 
+  /* ─── Error state — flat ──────────────────────────────────────── */
+
   const ErrorState = () => (
-    <View style={styles.loadingWrap}>
-      <View
-        style={{
-          backgroundColor: ACCENT.redSoft,
-          borderRadius: RADIUS.lg,
-          padding: SPACING.lg,
-          alignItems: "center",
-          gap: SPACING.sm,
-          marginHorizontal: SPACING.lg,
-          width: "100%",
-        }}
-      >
-        <Text style={{ color: ACCENT.red, fontWeight: "800", fontSize: 14 }}>
-          Couldn't load rotations
-        </Text>
-        <Text
-          style={{
-            color: CLAY.ink,
-            textAlign: "center",
-            fontSize: 12,
-            paddingHorizontal: SPACING.md,
-          }}
-        >
+    <View style={styles.errorWrap}>
+      <View style={styles.errorCard}>
+        <Text style={styles.errorTitle}>Couldn't load rotations</Text>
+        <Text style={styles.errorBody}>
           {error instanceof Error ? error.message : String(error)}
         </Text>
         <TouchableOpacity
           onPress={() => refetch()}
-          activeOpacity={0.9}
+          activeOpacity={0.85}
           style={{ marginTop: SPACING.sm }}
         >
-          <Clay
-            color={theme.primary}
-            radius={RADIUS.md}
-            depth={1}
-            bodyStyle={{
-              paddingHorizontal: SPACING.lg,
-              paddingVertical: SPACING.sm,
-            }}
-          >
-            <Text style={{ color: "#fff", fontWeight: "800", fontSize: 13 }}>
-              Retry
-            </Text>
-          </Clay>
+          <View style={styles.errorRetry}>
+            <Text style={styles.errorRetryText}>Retry</Text>
+          </View>
         </TouchableOpacity>
       </View>
     </View>
   );
 
-  /* ✅ FIX: only spin when we actually have an id to fetch with */
   const isLoading =
     !!resolvedGroupMemberId && (queryLoading || (!rotations && !isError));
 
   return (
-    <SafeAreaView style={styles.root} edges={["top"]}>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing || isRefetching}
-            onRefresh={handleRefresh}
-            tintColor={theme.primary}
-            colors={[theme.primary]}
-          />
-        }
-      >
-        <View style={styles.backRow}>
-          <TouchableOpacity
-            onPress={handleBack}
-            activeOpacity={0.9}
-            accessibilityRole="button"
-            accessibilityLabel="Back"
-          >
-            <Clay radius={18} depth={1} bodyStyle={styles.backBtn}>
-              <ChevronLeft size={20} color={CLAY.ink} strokeWidth={2.6} />
-            </Clay>
-          </TouchableOpacity>
-        </View>
+    <View style={styles.root}>
+      <StatusBar style="dark" translucent backgroundColor="transparent" />
+      <LinearGradient
+        colors={["#E8F5E9", "#F5F7FA"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.6, y: 0.5 }}
+        style={StyleSheet.absoluteFillObject}
+      />
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={{ paddingBottom: tabBarInset + 110 }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing || isRefetching}
+              onRefresh={handleRefresh}
+              tintColor={ACCENT.green}
+              colors={[ACCENT.green]}
+            />
+          }
+        >
+          {/* Back row */}
+          <View style={styles.backRow}>
+            <TouchableOpacity
+              onPress={handleBack}
+              activeOpacity={0.7}
+              accessibilityRole="button"
+              accessibilityLabel="Back"
+              hitSlop={8}
+            >
+              <View style={styles.backBtn}>
+                <ChevronLeft size={22} color={CLAY.ink} strokeWidth={2.6} />
+              </View>
+            </TouchableOpacity>
+          </View>
 
-        <View style={styles.header}>
-          <View style={{ flex: 1, gap: 4 }}>
-            <Text style={styles.eyebrow}>MERRY-GO-ROUND</Text>
-            <Text style={styles.title}>Your rotations</Text>
-            {counts.total > 0 ? (
-              <Text style={styles.subtitle}>
-                {counts.total} {counts.total === 1 ? "rotation" : "rotations"}
-                {counts.active > 0 ? ` · ${counts.active} active` : ""}
-              </Text>
+          {/* Header */}
+          <View style={styles.header}>
+            <View style={{ flex: 1, gap: 4 }}>
+              <Text style={styles.eyebrow}>MERRY-GO-ROUND</Text>
+              <Text style={styles.title}>Your rotations</Text>
+              {counts.total > 0 ? (
+                <Text style={styles.subtitle}>
+                  {counts.total} {counts.total === 1 ? "rotation" : "rotations"}
+                  {counts.active > 0 ? ` · ${counts.active} active` : ""}
+                </Text>
+              ) : null}
+            </View>
+            <TouchableOpacity
+              onPress={handleNotifications}
+              activeOpacity={0.85}
+              accessibilityRole="button"
+              accessibilityLabel="Notifications"
+              style={styles.bellWrap}
+            >
+              <View style={styles.bellBody}>
+                <BellIcon size={20} color={CLAY.ink} strokeWidth={2.4} />
+              </View>
+            </TouchableOpacity>
+          </View>
+
+          {/* Create action */}
+          {isAdmin ? (
+            <View style={styles.createWrap}>
+              <TouchableOpacity
+                onPress={handleCreate}
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel="Create rotation plan"
+              >
+                <View style={styles.createBtn}>
+                  <Plus size={16} color="#fff" strokeWidth={2.6} />
+                  <Text style={styles.createBtnText}>Create rotation</Text>
+                </View>
+              </TouchableOpacity>
+            </View>
+          ) : null}
+
+          {/* Search */}
+          <View style={styles.searchWrap}>
+            <Search size={16} color={CLAY.inkSoft} strokeWidth={2.4} />
+            <TextInput
+              inputMode="text"
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Find a rotation"
+              placeholderTextColor={CLAY.inkFaint}
+              style={styles.searchInput}
+            />
+            {search.length > 0 ? (
+              <TouchableOpacity onPress={() => setSearch("")} hitSlop={8}>
+                <X size={15} color={CLAY.inkSoft} strokeWidth={2.4} />
+              </TouchableOpacity>
             ) : null}
           </View>
-          <TouchableOpacity
-            onPress={handleNotifications}
-            activeOpacity={0.9}
-            accessibilityRole="button"
-            accessibilityLabel="Notifications"
-            style={styles.bellWrap}
+
+          {/* Filter chips */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsRow}
           >
-            <Clay radius={18} depth={1} bodyStyle={styles.bellBody}>
-              <BellIcon size={20} color={CLAY.ink} strokeWidth={2.4} />
-            </Clay>
-          </TouchableOpacity>
-        </View>
+            <FilterChip label="All" value="all" count={counts.total} />
+            <FilterChip label="Active" value="active" count={counts.active} />
+            <FilterChip
+              label="Dormant"
+              value="dormant"
+              count={counts.dormant}
+            />
+            <FilterChip
+              label="Completed"
+              value="completed"
+              count={counts.completed}
+            />
+          </ScrollView>
 
-        {isAdmin ? (
-          <TouchableOpacity
-            onPress={handleCreate}
-            activeOpacity={0.9}
-            accessibilityRole="button"
-            accessibilityLabel="Create rotation plan"
-            style={styles.createWrap}
-          >
-            <Clay
-              color={theme.primary}
-              radius={RADIUS.lg}
-              depth={1}
-              highlight="rgba(255,255,255,0.34)"
-              shade="rgba(12, 45, 22, 0.42)"
-              bodyStyle={styles.createBtn}
-            >
-              <Plus size={16} color="#fff" strokeWidth={2.6} />
-              <Text style={styles.createBtnText}>Create rotation</Text>
-            </Clay>
-          </TouchableOpacity>
-        ) : null}
-
-        <View style={styles.searchWrap}>
-          <Search size={16} color={CLAY.inkSoft} strokeWidth={2.4} />
-          <TextInput
-            inputMode="text"
-            value={search}
-            onChangeText={setSearch}
-            placeholder="Find a rotation"
-            placeholderTextColor={CLAY.inkFaint}
-            style={styles.searchInput}
-          />
-          {search.length > 0 ? (
-            <TouchableOpacity onPress={() => setSearch("")} hitSlop={8}>
-              <X size={15} color={CLAY.inkSoft} strokeWidth={2.4} />
-            </TouchableOpacity>
-          ) : null}
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chipsRow}
-        >
-          <FilterChip label="All" value="all" count={counts.total} />
-          <FilterChip label="Active" value="active" count={counts.active} />
-          <FilterChip label="Dormant" value="dormant" count={counts.dormant} />
-          <FilterChip
-            label="Completed"
-            value="completed"
-            count={counts.completed}
-          />
-        </ScrollView>
-
-        {isError ? (
-          <ErrorState />
-        ) : isLoading ? (
-          <View style={styles.loadingWrap}>
-            <ActivityIndicator color={theme.primary} />
-          </View>
-        ) : filteredRotations.length === 0 ? (
-          <EmptyState />
-        ) : (
-          sectionOrder.map((statusKey) => {
-            const items = grouped[statusKey];
-            if (!items || items.length === 0) return null;
-            return (
-              <View key={statusKey} style={styles.section}>
-                <View style={styles.sectionHeader}>
-                  <View style={styles.sectionHeaderLeft}>
-                    <View
-                      style={[
-                        styles.sectionDot,
-                        { backgroundColor: STATUS_COLORS[statusKey] },
-                      ]}
-                    />
-                    <Text style={styles.sectionTitle}>
-                      {statusKey.charAt(0).toUpperCase() + statusKey.slice(1)}
-                    </Text>
+          {/* Content */}
+          {isError ? (
+            <ErrorState />
+          ) : isLoading ? (
+            <View style={styles.loadingWrap}>
+              <ActivityIndicator color={ACCENT.green} />
+            </View>
+          ) : filteredRotations.length === 0 ? (
+            <EmptyState />
+          ) : (
+            sectionOrder.map((statusKey) => {
+              const items = grouped[statusKey];
+              if (!items || items.length === 0) return null;
+              return (
+                <View key={statusKey} style={styles.section}>
+                  <View style={styles.sectionHeader}>
+                    <View style={styles.sectionHeaderLeft}>
+                      <View
+                        style={[
+                          styles.sectionDot,
+                          { backgroundColor: STATUS_COLORS[statusKey] },
+                        ]}
+                      />
+                      <Text style={styles.sectionTitle}>
+                        {statusKey.charAt(0).toUpperCase() + statusKey.slice(1)}
+                      </Text>
+                    </View>
+                    <Text style={styles.sectionCount}>{items.length}</Text>
                   </View>
-                  <Text style={styles.sectionCount}>{items.length}</Text>
+                  <View style={{ gap: SPACING.sm }}>
+                    {items.map((rotation) => (
+                      <RotationCard
+                        key={rotation.rotation_plan_id}
+                        rotation={rotation}
+                      />
+                    ))}
+                  </View>
                 </View>
-                <View style={{ gap: SPACING.sm }}>
-                  {items.map((rotation) => (
-                    <RotationCard
-                      key={rotation.rotation_plan_id}
-                      rotation={rotation}
-                    />
-                  ))}
-                </View>
-              </View>
-            );
-          })
-        )}
-      </ScrollView>
-    </SafeAreaView>
+              );
+            })
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
@@ -642,16 +571,23 @@ export default function MyRotationsScreen() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: CLAY.canvas },
+  safe: { flex: 1 },
   scroll: { flex: 1 },
-  scrollContent: { paddingBottom: SPACING.xxl },
-  backRow: { paddingHorizontal: SPACING.xl, paddingTop: SPACING.lg },
+
+  /* Back row */
+  backRow: { paddingHorizontal: SPACING.lg, paddingTop: SPACING.sm },
   backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
+
+  /* Header */
   header: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -662,31 +598,38 @@ const styles = StyleSheet.create({
     gap: SPACING.md,
   },
   eyebrow: {
-    fontSize: TYPE.caption,
+    fontSize: 11,
     fontWeight: "800",
     color: CLAY.inkFaint,
-    letterSpacing: 1.2,
+    letterSpacing: 1.5,
   },
   title: {
-    fontSize: TYPE.h1,
-    fontWeight: "800",
+    fontSize: 32,
+    fontWeight: "900",
     color: CLAY.ink,
-    letterSpacing: -0.8,
+    letterSpacing: -1,
+    lineHeight: 38,
   },
   subtitle: {
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: "500",
     color: CLAY.inkSoft,
     marginTop: 2,
   },
   bellWrap: { position: "relative" },
   bellBody: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
-  createWrap: { paddingHorizontal: SPACING.xl, marginTop: SPACING.sm },
+
+  /* Create action */
+  createWrap: { paddingHorizontal: SPACING.xl, marginTop: SPACING.xs },
   createBtn: {
     flexDirection: "row",
     alignItems: "center",
@@ -695,13 +638,16 @@ const styles = StyleSheet.create({
     paddingVertical: SPACING.md + 2,
     paddingHorizontal: SPACING.md,
     borderRadius: RADIUS.lg,
+    backgroundColor: ACCENT.green,
   },
   createBtnText: {
     fontSize: 13,
     fontWeight: "800",
-    color: "#fff",
+    color: "#FFFFFF",
     letterSpacing: 0.1,
   },
+
+  /* Search */
   searchWrap: {
     flexDirection: "row",
     alignItems: "center",
@@ -709,18 +655,20 @@ const styles = StyleSheet.create({
     marginHorizontal: SPACING.xl,
     marginTop: SPACING.lg,
     paddingHorizontal: SPACING.md + 2,
+    height: 48,
     borderRadius: RADIUS.md,
-    backgroundColor: CLAY.sunken,
+    backgroundColor: CLAY.surface,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: CLAY.hairline,
   },
   searchInput: {
     flex: 1,
     color: CLAY.ink,
-    paddingVertical: 12,
     fontSize: 14.5,
     fontWeight: "600",
   },
+
+  /* Filter chips — flat pill */
   chipsRow: {
     paddingHorizontal: SPACING.xl,
     paddingVertical: SPACING.md,
@@ -733,10 +681,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.md + 2,
     paddingVertical: SPACING.sm + 2,
     borderRadius: RADIUS.xl,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
-  chipSelected: {},
   chipText: { fontSize: 12.5, fontWeight: "700", color: CLAY.inkSoft },
-  chipTextSelected: { color: "#fff", fontWeight: "800" },
+  chipTextSelected: { color: "#FFFFFF", fontWeight: "800" },
   chipCount: {
     minWidth: 20,
     paddingHorizontal: 6,
@@ -747,8 +697,14 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   chipCountSelected: { backgroundColor: "rgba(255,255,255,0.25)" },
-  chipCountText: { fontSize: 10.5, fontWeight: "800", color: CLAY.inkSoft },
-  chipCountTextSelected: { color: "#fff" },
+  chipCountText: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    color: CLAY.inkSoft,
+  },
+  chipCountTextSelected: { color: "#FFFFFF" },
+
+  /* Sections */
   section: { marginTop: SPACING.lg, paddingHorizontal: SPACING.xl },
   sectionHeader: {
     flexDirection: "row",
@@ -763,18 +719,27 @@ const styles = StyleSheet.create({
   },
   sectionDot: { width: 8, height: 8, borderRadius: 4 },
   sectionTitle: {
-    fontSize: TYPE.caption,
+    fontSize: 12,
     fontWeight: "800",
     color: CLAY.inkSoft,
     letterSpacing: 1.2,
     textTransform: "uppercase",
   },
   sectionCount: {
-    fontSize: TYPE.caption,
+    fontSize: 12,
     fontWeight: "800",
     color: CLAY.inkFaint,
   },
-  card: { padding: SPACING.lg, borderRadius: RADIUS.lg, gap: SPACING.sm },
+
+  /* Rotation card — flat */
+  card: {
+    padding: SPACING.lg,
+    borderRadius: RADIUS.lg,
+    gap: SPACING.sm,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
+  },
   cardTopRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -803,11 +768,15 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6,
     textTransform: "uppercase",
   },
-  cardTitleRow: { flexDirection: "row", alignItems: "center", gap: SPACING.sm },
+  cardTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: SPACING.sm,
+  },
   cardTitle: {
     flex: 1,
-    fontSize: 15.5,
-    fontWeight: "700",
+    fontSize: 16,
+    fontWeight: "800",
     color: CLAY.ink,
     letterSpacing: -0.3,
   },
@@ -837,13 +806,20 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     fontVariant: ["tabular-nums"],
   },
+
+  /* Loading */
   loadingWrap: { paddingVertical: 60, alignItems: "center" },
+
+  /* Empty */
   emptyWrap: { marginTop: SPACING.xxl, paddingHorizontal: SPACING.xl },
   emptyCard: {
     padding: SPACING.xxl,
     borderRadius: RADIUS.xl,
     alignItems: "center",
     gap: SPACING.sm,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
   emptyIcon: {
     width: 64,
@@ -852,6 +828,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     marginBottom: SPACING.sm,
+    backgroundColor: ACCENT.navySoft,
   },
   emptyTitle: {
     fontSize: 15.5,
@@ -875,6 +852,38 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingVertical: SPACING.md,
     borderRadius: RADIUS.md,
+    backgroundColor: ACCENT.green,
   },
-  emptyCtaText: { fontSize: 13, fontWeight: "800", color: "#fff" },
+  emptyCtaText: { fontSize: 13, fontWeight: "800", color: "#FFFFFF" },
+
+  /* Error */
+  errorWrap: { paddingHorizontal: SPACING.xl, paddingVertical: 60 },
+  errorCard: {
+    backgroundColor: ACCENT.redSoft,
+    borderRadius: RADIUS.lg,
+    padding: SPACING.lg,
+    alignItems: "center",
+    gap: SPACING.sm,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(207, 107, 107, 0.30)",
+  },
+  errorTitle: {
+    color: ACCENT.red,
+    fontWeight: "800",
+    fontSize: 14,
+  },
+  errorBody: {
+    color: CLAY.ink,
+    textAlign: "center",
+    fontSize: 12,
+    paddingHorizontal: SPACING.md,
+    lineHeight: 18,
+  },
+  errorRetry: {
+    paddingHorizontal: SPACING.lg,
+    paddingVertical: SPACING.sm,
+    borderRadius: RADIUS.md,
+    backgroundColor: ACCENT.green,
+  },
+  errorRetryText: { color: "#FFFFFF", fontWeight: "800", fontSize: 13 },
 });

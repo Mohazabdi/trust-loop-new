@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ComponentType, ReactNode } from "react";
-import type { StyleProp, ViewStyle } from "react-native";
+import type { ComponentType } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -13,6 +12,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
+import { StatusBar } from "expo-status-bar";
 import { toast } from "sonner-native";
 import {
   Banknote,
@@ -55,37 +55,30 @@ import { useGetRotationProgress } from "@/hooks/useGetRotationProgress";
 import { useGlobalStorage } from "@/store/useGlobalStorage";
 import { useGroupStorage } from "@/store/useGroupStorage";
 
-/* ------------------------------------------------------------------ */
-/*  Design tokens — claymorphism system                               */
-/* ------------------------------------------------------------------ */
-
+/* ─────────────── Tokens — matched to groups tab ─────────────── */
 const CLAY = {
-  canvas: "#E8EDF5",
-  surface: "#F3F6FB",
-  surfaceRaised: "#F7FAFE",
-  sunken: "#DFE6F0",
-  highlight: "#FFFFFF",
-  shade: "rgba(148, 163, 184, 0.55)",
-  shadeSoft: "rgba(148, 163, 184, 0.32)",
+  canvas: "#F5F7FA",
+  surface: "#FFFFFF",
+  sunken: "#EDF1F7",
   ink: "#1E293B",
   inkSoft: "#64748B",
   inkFaint: "#94A3B8",
-  hairline: "rgba(100, 116, 139, 0.12)",
+  skeleton: "#E2E8F0",
+  hairline: "rgba(100, 116, 139, 0.14)",
 } as const;
 
 const ACCENT = {
   green: "#3E9B62",
   greenSoft: "#DBEFE1",
-  red: "#CF6B6B",
-  redSoft: "#FAE3E3",
-  purple: "#7A6AC0",
-  purpleSoft: "#E6E2F7",
+  greenDeep: "#256B3F",
   navy: "#4B6FA6",
   navySoft: "#E1E9F5",
+  red: "#CF6B6B",
+  redSoft: "#FAE3E3",
   amber: "#C08A3E",
   amberSoft: "#F7EAD8",
-  neutral: "#8A93A3",
-  neutralSoft: "#E4E9F1",
+  neutral: "#64748B",
+  neutralSoft: "#EDF1F7",
 } as const;
 
 const RADIUS = { sm: 10, md: 14, lg: 20, xl: 26 } as const;
@@ -99,19 +92,11 @@ const TYPE = {
   h1: 26,
 } as const;
 
-/** Semantic tones, desaturated to sit on the clay canvas. */
-const SEMANTIC = {
-  success: ACCENT.green,
-  warning: ACCENT.amber,
-  danger: ACCENT.red,
-  info: ACCENT.navy,
-} as const;
-
 const STATUS_COLORS = {
   active: ACCENT.green,
   dormant: ACCENT.neutral,
-  paused: ACCENT.amber,
-  complete: ACCENT.navy,
+  completed: ACCENT.navy,
+  deleted: ACCENT.red,
 } as const;
 
 type RotationStatus = keyof typeof STATUS_COLORS;
@@ -127,70 +112,7 @@ const formatDate = (iso?: string) => {
   });
 };
 
-/* ------------------------------------------------------------------ */
-/*  Clay primitive                                                    */
-/* ------------------------------------------------------------------ */
-
-function Clay({
-  children,
-  color = CLAY.surface,
-  radius = RADIUS.lg,
-  highlight = CLAY.highlight,
-  shade = CLAY.shade,
-  depth = 1,
-  style,
-  bodyStyle,
-}: {
-  children: ReactNode;
-  color?: string;
-  radius?: number;
-  highlight?: string;
-  shade?: string;
-  depth?: number;
-  style?: StyleProp<ViewStyle>;
-  bodyStyle?: StyleProp<ViewStyle>;
-}) {
-  const offset = 4 + depth * 2;
-  const drop = offset + 2;
-
-  return (
-    <View
-      style={[
-        {
-          backgroundColor: color,
-          borderRadius: radius,
-          shadowColor: shade,
-          shadowOffset: { width: drop, height: drop },
-          shadowOpacity: 1,
-          shadowRadius: drop * 1.9,
-          elevation: 3 + depth * 3,
-        },
-        style,
-      ]}
-    >
-      <View
-        style={[
-          {
-            backgroundColor: color,
-            borderRadius: radius,
-            shadowColor: highlight,
-            shadowOffset: { width: -offset, height: -offset },
-            shadowOpacity: 1,
-            shadowRadius: offset * 1.5,
-          },
-          bodyStyle,
-        ]}
-      >
-        {children}
-      </View>
-    </View>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/*  Screen                                                            */
-/* ------------------------------------------------------------------ */
-
+/* ─────────────── Screen ─────────────── */
 export default function RotationDetailScreen() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -209,12 +131,10 @@ export default function RotationDetailScreen() {
     setRotationCycles,
   } = useGroupStorage();
 
-  /* ── Bottom sheets ─────────────────────────────────────── */
   const settingsSheetRef = useRef<BottomSheet>(null);
   const openSettings = () => settingsSheetRef.current?.snapToIndex(0);
   const closeSettings = () => settingsSheetRef.current?.close();
 
-  /* ── Data ──────────────────────────────────────────────── */
   const { data: rotationPlan, refetch: refetchPlan } = useGetRotationPlan(
     params.plan_id
   );
@@ -268,7 +188,6 @@ export default function RotationDetailScreen() {
   const createdBy = rotationPlan?.created_by;
   const isCreator = params.group_member_id === createdBy;
 
-  /* ── Store sync ────────────────────────────────────────── */
   useEffect(() => {
     setPlanIsActive(rotationStatus === "active");
   }, [rotationStatus, setPlanIsActive]);
@@ -278,7 +197,6 @@ export default function RotationDetailScreen() {
     setGroupMemberId(params.group_member_id);
   }, [isCreator, params.group_member_id, setIsAdmin, setGroupMemberId]);
 
-  /* ── Refresh ───────────────────────────────────────────── */
   const [refreshing, setRefreshing] = useState(false);
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -305,7 +223,6 @@ export default function RotationDetailScreen() {
     refetchRotationProgress,
   ]);
 
-  /* ── Handlers ──────────────────────────────────────────── */
   const handleBack = useCallback(() => router.back(), [router]);
   const handleNotifications = useCallback(
     () => setIsNotificationOpen(true),
@@ -367,7 +284,6 @@ export default function RotationDetailScreen() {
     [deleteInviteMutation, queryClient]
   );
 
-  /* ── Expansion state ───────────────────────────────────── */
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const toggleExpanded = useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -377,11 +293,10 @@ export default function RotationDetailScreen() {
     });
   }, []);
 
-  /* ── List data ─────────────────────────────────────────── */
   const data: (RotationPlanMembers | Rotationcycles)[] =
     rotationStatus === "dormant" ? invitedMembers ?? [] : schedules ?? [];
 
-  /* ── Renderers ─────────────────────────────────────────── */
+  /* ── Pending member row ── */
   const renderPendingMember = useCallback(
     ({ item }: { item: RotationPlanMembers }) => {
       const itemIsCreator = item.group_member_id === createdBy;
@@ -391,29 +306,27 @@ export default function RotationDetailScreen() {
 
       return (
         <View style={styles.listRowWrap}>
-          <Clay
-            bodyStyle={[
+          <View
+            style={[
               styles.row,
               isYou && {
                 backgroundColor: ACCENT.greenSoft,
+                borderColor: ACCENT.green,
               },
             ]}
           >
             <View
               style={[
                 styles.avatar,
-                {
-                  backgroundColor: isYou ? ACCENT.green : CLAY.sunken,
-                },
+                { backgroundColor: isYou ? ACCENT.green : CLAY.sunken },
               ]}
             >
               <User
                 size={16}
-                color={isYou ? "#fff" : CLAY.inkSoft}
+                color={isYou ? "#FFFFFF" : CLAY.inkSoft}
                 strokeWidth={2.2}
               />
             </View>
-
             <View style={{ flex: 1, gap: 2 }}>
               <Text style={styles.rowTitle} numberOfLines={1}>
                 {item.member_first_name} {item.member_last_name}
@@ -424,25 +337,22 @@ export default function RotationDetailScreen() {
                   style={[
                     styles.statusDot,
                     {
-                      backgroundColor: isPending
-                        ? SEMANTIC.warning
-                        : SEMANTIC.success,
+                      backgroundColor: isPending ? ACCENT.amber : ACCENT.green,
                     },
                   ]}
                 />
                 <Text style={styles.metaText}>
                   {isPending ? "Pending invite" : "Accepted"}
                 </Text>
-                {itemIsCreator ? (
+                {itemIsCreator && (
                   <>
                     <View style={styles.metaDot} />
                     <Text style={styles.metaTextAccent}>creator</Text>
                   </>
-                ) : null}
+                )}
               </View>
             </View>
-
-            {canDelete ? (
+            {canDelete && (
               <TouchableOpacity
                 onPress={() =>
                   handleDeleteInvite(
@@ -451,20 +361,21 @@ export default function RotationDetailScreen() {
                   )
                 }
                 hitSlop={8}
-                activeOpacity={0.9}
+                activeOpacity={0.85}
               >
-                <Clay radius={RADIUS.sm} depth={0} bodyStyle={styles.rowAction}>
+                <View style={styles.rowAction}>
                   <Text style={styles.rowActionText}>Remove</Text>
-                </Clay>
+                </View>
               </TouchableOpacity>
-            ) : null}
-          </Clay>
+            )}
+          </View>
         </View>
       );
     },
     [createdBy, params.group_member_id, handleDeleteInvite]
   );
 
+  /* ── Cycle card ── */
   const renderCycle = useCallback(
     ({ item }: { item: Rotationcycles }) => {
       const isCollapsed = !expandedIds.has(item.id);
@@ -472,16 +383,14 @@ export default function RotationDetailScreen() {
 
       return (
         <View style={styles.listRowWrap}>
-          <Clay bodyStyle={styles.cycleCard}>
+          <View style={styles.cycleCard}>
             <TouchableOpacity
               onPress={() => toggleExpanded(item.id)}
-              activeOpacity={0.9}
+              activeOpacity={0.85}
               style={styles.cycleHeader}
             >
               <View style={styles.cycleLeft}>
-                <View
-                  style={[styles.cycleIndex, { backgroundColor: CLAY.sunken }]}
-                >
+                <View style={styles.cycleIndex}>
                   <Text style={styles.cycleIndexText}>
                     {item.cycleName.replace(/[^0-9]/g, "") || "•"}
                   </Text>
@@ -502,7 +411,6 @@ export default function RotationDetailScreen() {
                   </View>
                 </View>
               </View>
-
               <View
                 style={[
                   styles.cycleStatusPill,
@@ -518,7 +426,7 @@ export default function RotationDetailScreen() {
                 ) : (
                   <CheckCircle
                     size={11}
-                    color={SEMANTIC.success}
+                    color={ACCENT.greenDeep}
                     strokeWidth={2.4}
                   />
                 )}
@@ -526,14 +434,13 @@ export default function RotationDetailScreen() {
                   style={[
                     styles.cycleStatusText,
                     {
-                      color: isUpcoming ? CLAY.inkSoft : SEMANTIC.success,
+                      color: isUpcoming ? CLAY.inkSoft : ACCENT.greenDeep,
                     },
                   ]}
                 >
                   {item.cycle_status}
                 </Text>
               </View>
-
               <View style={styles.chevronBtn}>
                 {isCollapsed ? (
                   <ChevronDown
@@ -547,13 +454,12 @@ export default function RotationDetailScreen() {
               </View>
             </TouchableOpacity>
 
-            {!isCollapsed ? (
+            {!isCollapsed && (
               <View style={styles.cycleEvents}>
                 {item.members.map((member) => {
                   const isYou = params.group_member_id === member.member_id;
                   const isDebit = member.amountType === "debit";
                   const isDone = member.status !== "upcoming";
-
                   return (
                     <View
                       key={member.id}
@@ -572,36 +478,31 @@ export default function RotationDetailScreen() {
                       >
                         <User
                           size={13}
-                          color={isYou ? "#fff" : CLAY.inkSoft}
+                          color={isYou ? "#FFFFFF" : CLAY.inkSoft}
                           strokeWidth={2.2}
                         />
                       </View>
-
                       <Text style={styles.eventName} numberOfLines={1}>
                         {member.names}
                         {isYou ? " · you" : ""}
                       </Text>
-
                       <Text
                         style={[
                           styles.eventAmount,
                           {
-                            color: isDebit
-                              ? SEMANTIC.warning
-                              : SEMANTIC.success,
+                            color: isDebit ? ACCENT.amber : ACCENT.greenDeep,
                           },
                         ]}
                       >
                         {isDebit ? "−" : "+"} {member.amount}
                       </Text>
-
                       <View
                         style={[
                           styles.eventStatusDot,
                           {
                             backgroundColor: isDone
-                              ? SEMANTIC.success
-                              : SEMANTIC.warning,
+                              ? ACCENT.green
+                              : ACCENT.amber,
                           },
                         ]}
                       />
@@ -609,8 +510,8 @@ export default function RotationDetailScreen() {
                   );
                 })}
               </View>
-            ) : null}
-          </Clay>
+            )}
+          </View>
         </View>
       );
     },
@@ -630,26 +531,26 @@ export default function RotationDetailScreen() {
       item.rotation_plan_invite_id ?? item.id ?? item.rotation_plan_id,
     []
   );
-  /* ── Header ────────────────────────────────────────────── */
+
   const statusColor = STATUS_COLORS[rotationStatus];
 
+  /* ── List header ── */
   const ListHeader = (
     <View>
-      {/* Floating back row */}
       <View style={styles.backRow}>
         <TouchableOpacity
           onPress={handleBack}
-          activeOpacity={0.9}
+          activeOpacity={0.7}
+          hitSlop={8}
           accessibilityRole="button"
           accessibilityLabel="Back"
         >
-          <Clay radius={18} depth={1} bodyStyle={styles.backBtn}>
-            <ChevronLeft size={20} color={CLAY.ink} strokeWidth={2.6} />
-          </Clay>
+          <View style={styles.backBtn}>
+            <ChevronLeft size={22} color={CLAY.ink} strokeWidth={2.6} />
+          </View>
         </TouchableOpacity>
       </View>
 
-      {/* Title block with floating bell */}
       <View style={styles.titleBlock}>
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={styles.eyebrow}>ROTATION PLAN</Text>
@@ -659,19 +560,19 @@ export default function RotationDetailScreen() {
         </View>
         <TouchableOpacity
           onPress={handleNotifications}
-          activeOpacity={0.9}
+          activeOpacity={0.85}
           accessibilityRole="button"
           accessibilityLabel="Notifications"
           style={styles.bellWrap}
         >
-          <Clay radius={18} depth={1} bodyStyle={styles.bellBody}>
+          <View style={styles.bellBody}>
             <BellIcon size={20} color={CLAY.ink} strokeWidth={2.4} />
-          </Clay>
+          </View>
         </TouchableOpacity>
       </View>
 
-      {/* Summary card */}
-      <Clay style={styles.summaryWrap} bodyStyle={styles.summaryCard}>
+      {/* Summary card — single flat View */}
+      <View style={[styles.summaryWrap, styles.summaryCard]}>
         <View style={styles.summaryTopRow}>
           <View style={styles.statusPill}>
             <View
@@ -696,7 +597,6 @@ export default function RotationDetailScreen() {
               backgroundColor={CLAY.sunken}
             />
           </View>
-
           <View style={styles.summaryDetails}>
             <DetailRow
               icon={Calendar}
@@ -725,9 +625,8 @@ export default function RotationDetailScreen() {
             style={styles.description}
           />
         ) : null}
-      </Clay>
+      </View>
 
-      {/* Actions */}
       <View style={styles.actionRow}>
         <View style={{ flex: 1 }}>
           {rotationStatus === "dormant" ? (
@@ -735,14 +634,14 @@ export default function RotationDetailScreen() {
               <PrimaryAction
                 label="Add members"
                 icon={UserPlus}
-                color={SEMANTIC.success}
+                color={ACCENT.green}
                 onPress={handleAddMembers}
               />
             ) : (
               <PrimaryAction
                 label="Opt out of rotation"
                 icon={LogOut}
-                color={SEMANTIC.danger}
+                color={ACCENT.red}
                 onPress={() => {}}
               />
             )
@@ -750,34 +649,32 @@ export default function RotationDetailScreen() {
             <PrimaryAction
               label={`Contribute · cycle ${current_cycle}/${total_cycles}`}
               icon={PlusCircle}
-              color={SEMANTIC.success}
+              color={ACCENT.green}
               onPress={handleContribute}
             />
           ) : null}
         </View>
-
         <TouchableOpacity
           onPress={handleOpenSettings}
-          activeOpacity={0.9}
+          activeOpacity={0.85}
           accessibilityRole="button"
           accessibilityLabel="Plan settings"
         >
-          <Clay radius={RADIUS.lg} depth={0} bodyStyle={styles.settingsBtn}>
+          <View style={styles.settingsBtn}>
             <Settings2 size={18} color={CLAY.ink} strokeWidth={2.2} />
-          </Clay>
+          </View>
         </TouchableOpacity>
       </View>
 
-      {/* Progress (active only) */}
-      {rotationStatus === "active" ? (
-        <Clay style={styles.progressWrap} bodyStyle={styles.progressCard}>
+      {rotationStatus === "active" && (
+        <View style={[styles.progressWrap, styles.progressCard]}>
           <View style={styles.progressBarTrack}>
             <View
               style={[
                 styles.progressBarFill,
                 {
                   width: `${Math.min(Math.max(progress_percentage, 0), 100)}%`,
-                  backgroundColor: SEMANTIC.success,
+                  backgroundColor: ACCENT.green,
                 },
               ]}
             />
@@ -797,17 +694,13 @@ export default function RotationDetailScreen() {
               highlight
             />
           </View>
-        </Clay>
-      ) : null}
-
-      {/* Section label */}
-      <View style={styles.sectionLabelRow}>
-        <View style={styles.sectionTitleRow}>
-          <View style={styles.sectionMarker} />
-          <Text style={styles.sectionLabel}>
-            {rotationStatus === "dormant" ? "Invited members" : "Schedule"}
-          </Text>
         </View>
+      )}
+
+      <View style={styles.sectionLabelRow}>
+        <Text style={styles.sectionLabel}>
+          {rotationStatus === "dormant" ? "Invited members" : "Schedule"}
+        </Text>
         <Text style={styles.sectionCount}>
           {rotationStatus === "dormant"
             ? `${invitedMembers?.length ?? 0}`
@@ -818,55 +711,56 @@ export default function RotationDetailScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.root} edges={["top"]}>
-      <FlatList
-        data={data}
-        keyExtractor={keyExtractor}
-        renderItem={renderItem}
-        ListHeaderComponent={ListHeader}
-        ItemSeparatorComponent={() => <View style={{ height: SPACING.sm }} />}
-        contentContainerStyle={styles.listContent}
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor={theme.primary}
-            colors={[theme.primary]}
-          />
-        }
-        ListEmptyComponent={
-          <View style={styles.emptyWrap}>
-            <Clay bodyStyle={styles.emptyCard}>
-              <Text style={styles.emptyTitle}>
-                {rotationStatus === "dormant"
-                  ? "No members invited yet"
-                  : "Schedule coming soon"}
-              </Text>
-              <Text style={styles.emptyBody}>
-                {rotationStatus === "dormant"
-                  ? "Invite members to begin building the plan."
-                  : "Cycles will appear here once the plan starts."}
-              </Text>
-            </Clay>
-          </View>
-        }
-      />
+    <View style={styles.root}>
+      <StatusBar style="dark" translucent backgroundColor="transparent" />
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <FlatList
+          data={data}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
+          ListHeaderComponent={ListHeader}
+          ItemSeparatorComponent={() => <View style={{ height: SPACING.sm }} />}
+          contentContainerStyle={styles.listContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              tintColor={ACCENT.green}
+              colors={[ACCENT.green]}
+            />
+          }
+          ListEmptyComponent={
+            <View style={styles.emptyWrap}>
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>
+                  {rotationStatus === "dormant"
+                    ? "No members invited yet"
+                    : "Schedule coming soon"}
+                </Text>
+                <Text style={styles.emptyBody}>
+                  {rotationStatus === "dormant"
+                    ? "Invite members to begin building the plan."
+                    : "Cycles will appear here once the plan starts."}
+                </Text>
+              </View>
+            </View>
+          }
+        />
+      </SafeAreaView>
 
       <CustomBottomSheet
         ref={settingsSheetRef}
         title="Plan settings"
-        snapPoints={["70%"]}
+        snapPoints={["85%"]}
       >
         <RotationPlanSettings closeBottomSheet={closeSettings} />
       </CustomBottomSheet>
-    </SafeAreaView>
+    </View>
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Small presentational components                                   */
-/* ------------------------------------------------------------------ */
+/* ─────────────── Small components ─────────────── */
 
 function DetailRow({
   icon: Icon,
@@ -900,25 +794,13 @@ function PrimaryAction({
   onPress: () => void;
 }) {
   return (
-    <TouchableOpacity
-      onPress={onPress}
-      activeOpacity={0.9}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-    >
-      <Clay
-        color={color}
-        radius={RADIUS.lg}
-        depth={1}
-        highlight="rgba(255,255,255,0.30)"
-        shade="rgba(20, 35, 55, 0.32)"
-        bodyStyle={styles.primaryAction}
-      >
+    <TouchableOpacity onPress={onPress} activeOpacity={0.85}>
+      <View style={[styles.primaryAction, { backgroundColor: color }]}>
         <Text style={styles.primaryActionText} numberOfLines={1}>
           {label}
         </Text>
-        <Icon size={18} color="#fff" strokeWidth={2.2} />
-      </Clay>
+        <Icon size={18} color="#FFFFFF" strokeWidth={2.4} />
+      </View>
     </TouchableOpacity>
   );
 }
@@ -937,7 +819,7 @@ function StatBlock({
       <Text
         style={[
           styles.statValue,
-          { color: highlight ? SEMANTIC.success : CLAY.ink },
+          { color: highlight ? ACCENT.greenDeep : CLAY.ink },
         ]}
       >
         {value}
@@ -947,28 +829,25 @@ function StatBlock({
   );
 }
 
-/* ------------------------------------------------------------------ */
-/*  Styles                                                            */
-/* ------------------------------------------------------------------ */
+/* ─────────────── Styles ─────────────── */
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: CLAY.canvas },
+  safe: { flex: 1 },
   listContent: { paddingBottom: 40 },
 
-  /* Floating back row */
-  backRow: {
-    paddingHorizontal: SPACING.xl,
-    paddingTop: SPACING.lg,
-  },
+  backRow: { paddingHorizontal: SPACING.xl, paddingTop: SPACING.sm },
   backBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 18,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
 
-  /* Title block with floating bell */
   titleBlock: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -981,24 +860,29 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "800",
     color: CLAY.inkFaint,
-    letterSpacing: 1.2,
+    letterSpacing: 1.4,
   },
   screenTitle: {
-    fontSize: 26,
-    fontWeight: "800",
+    fontSize: 28,
+    fontWeight: "900",
     color: CLAY.ink,
-    letterSpacing: -0.8,
-    marginTop: 2,
+    letterSpacing: -1,
+    marginTop: 4,
+    lineHeight: 34,
   },
   bellWrap: { position: "relative" },
   bellBody: {
-    width: 44,
-    height: 44,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
 
-  /* Summary card */
+  /* Summary card — flat */
   summaryWrap: {
     marginHorizontal: SPACING.xl,
     marginTop: SPACING.sm,
@@ -1007,17 +891,16 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     borderRadius: RADIUS.xl,
     gap: SPACING.md,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
   summaryTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  statusPill: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
+  statusPill: { flexDirection: "row", alignItems: "center", gap: 6 },
   statusDot: { width: 8, height: 8, borderRadius: 4 },
   statusText: {
     fontSize: TYPE.caption,
@@ -1028,7 +911,7 @@ const styles = StyleSheet.create({
   },
   cycleCount: {
     fontSize: TYPE.label,
-    fontWeight: "600",
+    fontWeight: "700",
     color: CLAY.inkSoft,
   },
   summaryBody: {
@@ -1042,15 +925,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  summaryDetails: {
-    flex: 1,
-    gap: SPACING.sm,
-  },
-  detailRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
+  summaryDetails: { flex: 1, gap: SPACING.sm },
+  detailRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   detailLabel: {
     fontSize: TYPE.caption,
     fontWeight: "800",
@@ -1072,7 +948,6 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
 
-  /* Actions */
   actionRow: {
     flexDirection: "row",
     gap: SPACING.sm,
@@ -1090,7 +965,7 @@ const styles = StyleSheet.create({
   primaryActionText: {
     fontSize: 13.5,
     fontWeight: "800",
-    color: "#fff",
+    color: "#FFFFFF",
     letterSpacing: 0.1,
   },
   settingsBtn: {
@@ -1099,9 +974,12 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
 
-  /* Progress */
+  /* Progress — flat */
   progressWrap: {
     marginHorizontal: SPACING.xl,
     marginTop: SPACING.lg,
@@ -1110,6 +988,9 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
     borderRadius: RADIUS.lg,
     gap: SPACING.md,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
   progressBarTrack: {
     height: 6,
@@ -1122,11 +1003,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     justifyContent: "space-between",
   },
-  statBlock: {
-    flex: 1,
-    alignItems: "center",
-    gap: 2,
-  },
+  statBlock: { flex: 1, alignItems: "center", gap: 2 },
   statValue: {
     fontSize: TYPE.h3,
     fontWeight: "800",
@@ -1141,7 +1018,6 @@ const styles = StyleSheet.create({
     textTransform: "uppercase",
   },
 
-  /* Section label */
   sectionLabelRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -1150,22 +1026,11 @@ const styles = StyleSheet.create({
     marginTop: SPACING.xxl,
     marginBottom: SPACING.md,
   },
-  sectionTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  sectionMarker: {
-    width: 4,
-    height: 14,
-    borderRadius: 2,
-    backgroundColor: CLAY.ink,
-  },
   sectionLabel: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "800",
     color: CLAY.inkSoft,
-    letterSpacing: 1,
+    letterSpacing: 0.8,
     textTransform: "uppercase",
   },
   sectionCount: {
@@ -1174,16 +1039,18 @@ const styles = StyleSheet.create({
     color: CLAY.inkFaint,
   },
 
-  /* List rows */
   listRowWrap: { paddingHorizontal: SPACING.xl },
 
-  /* Member row */
+  /* Member row — flat card */
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: SPACING.md,
     padding: SPACING.md + 2,
     borderRadius: RADIUS.lg,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
   avatar: {
     width: 40,
@@ -1199,27 +1066,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  rowTitle: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: CLAY.ink,
-    letterSpacing: -0.2,
-  },
-  metaRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
+  rowTitle: { fontSize: 14, fontWeight: "700", color: CLAY.ink },
+  metaRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   metaText: {
     fontSize: 11.5,
     color: CLAY.inkSoft,
     fontWeight: "500",
   },
-  metaTextAccent: {
-    fontSize: 11.5,
-    fontWeight: "800",
-    color: ACCENT.navy,
-  },
+  metaTextAccent: { fontSize: 11.5, fontWeight: "800", color: ACCENT.navy },
   metaDot: {
     width: 3,
     height: 3,
@@ -1237,13 +1091,15 @@ const styles = StyleSheet.create({
     color: ACCENT.red,
     fontSize: 11,
     fontWeight: "800",
-    letterSpacing: 0.3,
   },
 
-  /* Cycle card */
+  /* Cycle card — flat */
   cycleCard: {
     borderRadius: RADIUS.lg,
     overflow: "hidden",
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
   cycleHeader: {
     flexDirection: "row",
@@ -1263,18 +1119,14 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: CLAY.sunken,
   },
   cycleIndexText: {
     fontSize: 13,
     fontWeight: "800",
-    letterSpacing: -0.3,
     color: CLAY.inkSoft,
   },
-  cycleTitle: {
-    fontSize: 13.5,
-    fontWeight: "700",
-    color: CLAY.ink,
-  },
+  cycleTitle: { fontSize: 13.5, fontWeight: "700", color: CLAY.ink },
   cycleStatusPill: {
     flexDirection: "row",
     alignItems: "center",
@@ -1310,12 +1162,7 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.sm,
     backgroundColor: CLAY.sunken,
   },
-  eventName: {
-    flex: 1,
-    fontSize: 12.5,
-    fontWeight: "600",
-    color: CLAY.ink,
-  },
+  eventName: { flex: 1, fontSize: 12.5, fontWeight: "600", color: CLAY.ink },
   eventAmount: {
     fontSize: 12,
     fontWeight: "800",
@@ -1323,7 +1170,7 @@ const styles = StyleSheet.create({
   },
   eventStatusDot: { width: 6, height: 6, borderRadius: 3 },
 
-  /* Empty */
+  /* Empty — flat */
   emptyWrap: {
     paddingHorizontal: SPACING.xl,
     marginTop: SPACING.md,
@@ -1333,13 +1180,11 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.lg,
     alignItems: "center",
     gap: 6,
+    backgroundColor: CLAY.surface,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: CLAY.hairline,
   },
-  emptyTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-    color: CLAY.ink,
-    letterSpacing: -0.2,
-  },
+  emptyTitle: { fontSize: 14, fontWeight: "800", color: CLAY.ink },
   emptyBody: {
     fontSize: 12.5,
     color: CLAY.inkSoft,
