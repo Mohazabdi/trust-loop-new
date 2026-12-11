@@ -141,7 +141,7 @@ SELECT * FROM groups.group_invites → confirmed pending state transitions after
 Files
 All SQL was delivered as migration payloads (no repo file provided). The migrations were applied directly via Supabase SQL editor.
 
-Track 4 — Screens (rotation)
+Track 4 — Screens (rotation) this is in many plan types within a rules separating the rotations plan much more like subplans within a plan  but will be elaborated much in detail
 File: app/(tabs)/groups/group/plans/rotation/myRotations.tsx
 Bug	Fix
 Enum uses complete and paused (DB has completed, deleted)	Corrected STATUS_COLORS and sectionOrder
